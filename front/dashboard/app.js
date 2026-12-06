@@ -17,40 +17,10 @@
         }
 
         document.getElementById('account-email').textContent = user?.email || '';
-        document.getElementById('account-nickname').textContent =
+        document.getElementById('pfEmail').value = user?.email || '';
+        document.getElementById('meNickname').textContent =
             (user?.raw_user_meta_data && user.raw_user_meta_data.nickname) || '未设置';
-        refreshNickname();
-
-        loadPreferences();
-
-        function loadPreferences() {
-            const prefs = JSON.parse(localStorage.getItem('preferences') || '{}');
-            document.getElementById('toggle-welcome').checked = (prefs.showWelcome !== false);
-        }
-
-        function savePreferences() {
-            const prefs = {
-                showWelcome: document.getElementById('toggle-welcome').checked
-            };
-            localStorage.setItem('preferences', JSON.stringify(prefs));
-            showToast('设置已保存');
-        }
-
-        function clearLocalData() {
-            (async () => {
-                const confirmed = await showConfirm('清除数据', '确定要清除所有本地数据吗?');
-                if (!confirmed) return;
-                const keys = ['preferences'];
-                keys.forEach(k => localStorage.removeItem(k));
-                for (let i = localStorage.length - 1; i >= 0; i--) {
-                    const key = localStorage.key(i);
-                    if (key && key.startsWith('activities_')) {
-                        localStorage.removeItem(key);
-                    }
-                }
-                showToast('本地数据已清除');
-            })();
-        }
+        refreshProfile();
 
         const ROUTES = {
             overview: '/dashboard',
@@ -60,7 +30,12 @@
             account: '/dashboard/account',
             copilot: '/dashboard/copilot',
             playground: '/dashboard/playground',
-            me: '/dashboard/me'
+            me: '/dashboard/me',
+            settingsMe: '/dashboard/settings/me',
+            settingsSafe: '/dashboard/settings/safe',
+            settingsKeys: '/dashboard/settings/apikeys',
+            shop: '/dashboard/settings/shop',
+            coins: '/dashboard/settings/coins'
         };
         let currentPage = 'overview';
 
@@ -109,8 +84,12 @@
 
             if (page === 'playground') loadPlayFrame();
             if (page === 'sites') loadSites();
-            if (page === 'me') loadTokens();
-            if (page === 'deploy') updateEditorVisibility();
+            if (page === 'me' || page === 'settingsMe') loadMeProfile();
+            if (page === 'settingsKeys') loadTokens();
+            if (page === 'me' || page === 'shop' || page === 'coins') loadCoinSummary();
+            if (page === 'shop') loadShop();
+            if (page === 'coins') loadCoinLedger();
+            if (page === 'deploy') { updateEditorVisibility(); loadDeployCoinOptions(); loadDeployQuotaForSlug(document.getElementById('deploy-slug').value.trim()); }
 
             const tabKey = updateTabbar(page);
             animatePageIn(target, tabKey);
@@ -128,7 +107,7 @@
         function parseRoute() {
             const raw = location.pathname.replace(/\/+$/, '');
             if (raw === '/dashboard' || raw.endsWith('/dashboard.html')) return navigateTo('overview');
-            const m = raw.match(/^\/dashboard\/(deploy|mysite|settings|account|preferences|overview|copilot|playground|me)(?:\/(.+))?$/);
+            const m = raw.match(/^\/dashboard\/(settings\/me|settings\/safe|settings\/apikeys|settings\/shop|settings\/coins|deploy|mysite|settings|account|preferences|overview|copilot|playground|me)(?:\/(.+))?$/);
             if (m) {
                 const seg = m[1];
                 const slug = m[2] ? decodeURIComponent(m[2]) : null;
@@ -136,7 +115,7 @@
                     showSiteDetail(slug);
                     return;
                 }
-                const map = { deploy: 'deploy', mysite: 'sites', settings: 'me', preferences: 'me', account: 'me', overview: 'overview', copilot: 'copilot', playground: 'playground', me: 'me' };
+                const map = { 'settings/me': 'settingsMe', 'settings/safe': 'settingsSafe', 'settings/apikeys': 'settingsKeys', 'settings/shop': 'shop', 'settings/coins': 'coins', deploy: 'deploy', mysite: 'sites', settings: 'me', preferences: 'me', account: 'me', overview: 'overview', copilot: 'copilot', playground: 'playground', me: 'me' };
                 return navigateTo(map[seg]);
             }
             return navigateTo('overview');
@@ -184,7 +163,7 @@
         function tabKeyFor(page) {
             if (page === 'overview' || page === 'deploy') return 'home';
             if (page === 'sites' || page === 'detail') return 'sites';
-            if (page === 'me' || page === 'preferences' || page === 'account') return 'me';
+            if (['me', 'preferences', 'account', 'settingsMe', 'settingsSafe', 'settingsKeys', 'shop', 'coins'].includes(page)) return 'me';
             return page;
         }
 
@@ -461,108 +440,528 @@
             }
         }
 
-        async function refreshNickname() {
+        function safeAvatarUrl(v) {
+            if (!v) return '';
+            try {
+                const u = new URL(v, location.href);
+                return (u.protocol === 'http:' || u.protocol === 'https:') ? u.href : '';
+            } catch { return ''; }
+        }
+
+        function renderMeAvatar(src, nick) {
+            const box = document.getElementById('meAvatar');
+            if (!box) return;
+            const url = safeAvatarUrl(src);
+            const fallback = (nick || '鹅').trim().charAt(0) || '鹅';
+            box.innerHTML = '';
+            if (url) {
+                const img = document.createElement('img');
+                img.src = url;
+                img.alt = nick || '头像';
+                img.className = 'gh-me-avatar-img';
+                img.onerror = () => {
+                    const span = document.createElement('span');
+                    span.id = 'meAvatarFallback';
+                    span.textContent = fallback;
+                    box.replaceChildren(span);
+                };
+                box.appendChild(img);
+            } else {
+                const span = document.createElement('span');
+                span.id = 'meAvatarFallback';
+                span.textContent = fallback;
+                box.appendChild(span);
+            }
+        }
+
+        function updateAvatarPreview() {
+            const inp = document.getElementById('pfAvatar');
+            const img = document.getElementById('pfAvatarPreview');
+            const fb = document.getElementById('pfAvatarFallback');
+            if (!inp || !img || !fb) return;
+            const url = safeAvatarUrl(inp.value.trim());
+            if (url) {
+                img.src = url;
+                img.style.display = 'block';
+                fb.style.display = 'none';
+            } else {
+                img.removeAttribute('src');
+                img.style.display = 'none';
+                fb.style.display = 'flex';
+            }
+        }
+
+        function applyProfile(data) {
+            const nick = data.nickname || '未设置';
+            const email = data.email || (user && user.email) || '';
+            const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+            const val = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+            set('meNickname', nick);
+            set('meBio', data.bio || '');
+            set('account-email', email);
+            val('pfEmail', email);
+            val('pfNickname', data.nickname || '');
+            val('pfAvatar', data.avatar_url || '');
+            val('pfBio', data.bio || '');
+            updateAvatarPreview();
+            renderMeAvatar(data.avatar_url, nick);
+        }
+
+        async function refreshProfile() {
             try {
                 const res = await apiFetch(API_URL + '/api/me', {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
-                if (res.ok) {
-                    const data = await res.json();
-                    const nick = data.nickname || '未设置';
-                    document.getElementById('account-nickname').textContent = nick;
-                    if (user) {
-                        user.raw_user_meta_data = user.raw_user_meta_data || {};
-                        user.raw_user_meta_data.nickname = data.nickname || '';
-                        localStorage.setItem('sb_user', JSON.stringify(user));
-                    }
+                if (!res.ok) return;
+                const data = await res.json();
+                applyProfile(data);
+                if (user) {
+                    user.raw_user_meta_data = user.raw_user_meta_data || {};
+                    user.raw_user_meta_data.nickname = data.nickname || '';
+                    localStorage.setItem('sb_user', JSON.stringify(user));
                 }
             } catch {  }
         }
 
-        async function editNickname() {
-            const current = document.getElementById('account-nickname').textContent;
-            const val = prompt('修改昵称（2-20 个字符，支持中英文、数字、下划线、空格和连字符）',
-                current === '未设置' ? '' : current);
-            if (val === null) return;
-            const nickname = val.trim();
-            if (!nickname) { showToast('昵称不能为空', 'error'); return; }
-            if (nickname.length < 2 || nickname.length > 20) { showToast('昵称长度需为 2-20 个字符', 'error'); return; }
-            if (!/^[一-龥a-zA-Z0-9_ \-]+$/.test(nickname)) { showToast('昵称含非法字符', 'error'); return; }
+        async function loadMeProfile() {
+            try {
+                const res = await apiFetch(API_URL + '/api/me', {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                if (res.ok) applyProfile(await res.json());
+            } catch {  }
+        }
 
+        async function saveMeProfile() {
+            const nickname = (document.getElementById('pfNickname').value || '').trim();
+            const avatar_url = (document.getElementById('pfAvatar').value || '').trim();
+            const bio = (document.getElementById('pfBio').value || '').trim();
+            if (nickname.length < 2 || nickname.length > 20) { showToast('昵称长度需为 2-20 个字符', 'error'); return; }
+            if (avatar_url && !/^https?:\/\/\S+$/i.test(avatar_url)) { showToast('头像需为 http(s) 图片链接', 'error'); return; }
+            const btn = document.getElementById('meSaveBtn');
+            btn.disabled = true;
             try {
                 const res = await apiFetch(API_URL + '/api/me', {
                     method: 'PUT',
                     headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
-                    body: JSON.stringify({ nickname })
+                    body: JSON.stringify({ nickname, avatar_url, bio })
                 });
-                const data = await res.json();
-                if (res.ok) {
-                    document.getElementById('account-nickname').textContent = data.nickname;
-                    if (user) {
-                        user.raw_user_meta_data = user.raw_user_meta_data || {};
-                        user.raw_user_meta_data.nickname = data.nickname;
-                        localStorage.setItem('sb_user', JSON.stringify(user));
-                    }
-                    showToast('昵称已更新');
-                } else {
-                    showToast(data.error || '更新失败', 'error');
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) { showToast(data.error || '保存失败', 'error'); return; }
+                applyProfile(data);
+                if (user) {
+                    user.raw_user_meta_data = user.raw_user_meta_data || {};
+                    user.raw_user_meta_data.nickname = data.nickname || '';
+                    localStorage.setItem('sb_user', JSON.stringify(user));
                 }
-            } catch {
-                showToast('网络错误', 'error');
+                showToast('资料已保存');
+            } catch { showToast('网络错误', 'error'); }
+            finally { btn.disabled = false; }
+        }
+
+        (function bindAvatarPreview() {
+            const a = document.getElementById('pfAvatar');
+            if (a) a.addEventListener('input', updateAvatarPreview);
+        })();
+
+        async function coinApi(path, opts) {
+            const res = await apiFetch(API_URL + path, opts || {});
+            const data = await res.json().catch(() => ({}));
+            return { ok: res.ok, status: res.status, data };
+        }
+
+        function coinNum(v) { return Number(v || 0) || 0; }
+
+        async function loadCoinSummary() {
+            const r = await coinApi('/api/coins');
+            if (!r.ok) return;
+            const d = r.data;
+            const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+            set('meCoinBalance', coinNum(d.balance));
+            set('meCoinStreak', coinNum(d.streak));
+            set('shopBalance', coinNum(d.balance));
+            set('deployCoinBalance', coinNum(d.balance));
+            if (window.__deployCoinOptions) window.__deployCoinOptions.balance = coinNum(d.balance);
+            const btn = document.getElementById('meCheckinBtn');
+            if (btn) {
+                btn.disabled = !!d.checkedInToday;
+                btn.textContent = d.checkedInToday ? '今日已签' : '签到';
             }
+            const sum = document.getElementById('coinSummary');
+            if (sum) {
+                sum.innerHTML = `<div class="gh-coin-stat"><b>${coinNum(d.balance)}</b><span>鹅币余额</span></div>`
+                    + `<div class="gh-coin-stat"><b>${coinNum(d.streak)}</b><span>连续签到（天）</span></div>`
+                    + `<div class="gh-coin-stat"><b>${d.checkedInToday ? '已签' : '未签'}</b><span>今日签到</span></div>`;
+            }
+        }
+
+        async function doCheckin() {
+            const btn = document.getElementById('meCheckinBtn');
+            if (btn) btn.disabled = true;
+            const r = await coinApi('/api/coins/checkin', { method: 'POST' });
+            if (!r.ok) showToast(r.data.error || '签到失败', 'error');
+            else if (r.data.already) showToast('今日已签到');
+            else showToast(`签到成功，获得 ${r.data.awarded} 鹅币`);
+            await loadCoinSummary();
+            if (currentPage === 'coins') loadCoinLedger();
+        }
+
+        function shopPreview(quota, pricing, coins) {
+            const room = Math.max(0, quota.capKb - quota.totalKb);
+            const max = Math.max(0, Math.min(pricing.maxCoins, Math.ceil(room / pricing.kbPerCoin)));
+            const eff = Math.max(0, Math.min(Number(coins) || 0, max));
+            const totalKb = Math.min(quota.capKb, quota.totalKb + eff * pricing.kbPerCoin);
+            return { eff, price: eff, gainKb: totalKb - quota.totalKb, totalKb, kbPerCoin: pricing.kbPerCoin };
+        }
+
+        function fmtKb(kb) {
+            return kb >= 1024 ? (kb / 1024).toFixed(kb % 1024 ? 1 : 0) + 'MB' : kb + 'KB';
+        }
+
+        function deploySelectedType() {
+            const el = document.querySelector('input[name="siteType"]:checked');
+            return el ? el.value : 'html';
+        }
+
+        function deployBaseQuota() {
+            const opt = window.__deployCoinOptions;
+            if (!opt) return null;
+            return deploySelectedType() === 'project' ? opt.quotas.project : opt.quotas.single;
+        }
+
+        function deployCurrentQuota(baseQuota) {
+            const ex = window.__deployExistingQuota;
+            const project = deploySelectedType() === 'project';
+            const exProject = ex && ex.type === 'project';
+            return ex && exProject === project ? ex.quota : baseQuota;
+        }
+
+        function toggleDeployQuota() {
+            const on = document.getElementById('deployBuyQuota');
+            const fields = document.getElementById('deployQuotaFields');
+            const input = document.getElementById('deployBuyCoins');
+            const active = !!(on && on.checked);
+            if (fields) fields.style.display = active ? 'block' : 'none';
+            if (input) input.disabled = !active;
+            renderDeployQuotaPreview();
+        }
+
+        function renderDeployQuotaPreview() {
+            const box = document.getElementById('deployQuotaPreview');
+            if (!box) return;
+            const opt = window.__deployCoinOptions;
+            const base = deployBaseQuota();
+            if (!opt || !base) {
+                box.textContent = '额度信息加载中…';
+                return;
+            }
+            const current = deployCurrentQuota(base);
+            const on = document.getElementById('deployBuyQuota');
+            const input = document.getElementById('deployBuyCoins');
+            const active = !!(on && on.checked);
+            const coins = active ? (Number(input && input.value) || 0) : 0;
+            const p = shopPreview(base, opt.pricing, coins);
+            const targetKb = Math.min(base.capKb, Math.max(current.totalKb, p.totalKb));
+            const gainKb = Math.max(0, targetKb - current.totalKb);
+            const price = Math.max(0, Math.ceil(gainKb / opt.pricing.kbPerCoin));
+            if (input) input.max = Math.max(1, Math.min(opt.pricing.maxCoins, Math.ceil((base.capKb - current.totalKb) / opt.pricing.kbPerCoin)));
+            if (!active) {
+                box.innerHTML = `<div class="gh-create-quota-line"><span>当前额度</span><b>${fmtKb(current.totalKb)}</b></div>`
+                    + `<div class="gh-create-quota-line"><span>额度上限</span><b>${fmtKb(base.capKb)}</b></div>`
+                    + `<div class="gh-shop-muted">不花鹅币。内容最终由服务端按站点额度判定。</div>`;
+                return;
+            }
+            box.innerHTML = `<div class="gh-create-quota-line"><span>每 1 鹅币</span><b>+${opt.pricing.kbPerCoin} KB</b></div>`
+                + `<div class="gh-create-quota-line"><span>本次生效</span><b>${price} 鹅币 · +${gainKb} KB</b></div>`
+                + `<div class="gh-create-quota-line"><span>花费</span><b>${price} 鹅币</b></div>`
+                + `<div class="gh-create-quota-line"><span>站点总额度</span><b>${fmtKb(current.totalKb)} → ${fmtKb(targetKb)}</b></div>`
+                + `<div class="gh-create-quota-line"><span>额度上限</span><b>${fmtKb(base.capKb)}</b></div>`;
+        }
+
+        async function loadDeployQuotaForSlug(slug) {
+            window.__deployExistingQuota = null;
+            if (!slug) { renderDeployQuotaPreview(); return; }
+            try {
+                const r = await coinApi('/api/coins/quota/' + encodeURIComponent(slug));
+                if (r.ok) window.__deployExistingQuota = r.data;
+            } catch { }
+            renderDeployQuotaPreview();
+        }
+
+        async function loadDeployCoinOptions() {
+            const r = await coinApi('/api/coins/create-options');
+            if (!r.ok) {
+                const box = document.getElementById('deployQuotaPreview');
+                if (box) box.textContent = '鹅币额度信息载入失败';
+                return;
+            }
+            window.__deployCoinOptions = r.data;
+            const balance = document.getElementById('deployCoinBalance');
+            if (balance) balance.textContent = coinNum(r.data.balance);
+            renderDeployQuotaPreview();
+        }
+
+        function renderShopPreview() {
+            const box = document.getElementById('shopPreview');
+            if (!box) return;
+            const q = window.__shopQuota;
+            const btn = document.getElementById('shopBuyBtn');
+            if (!q || !q.pricing) {
+                box.innerHTML = '<div class="gh-shop-muted">先选择一个站点。</div>';
+                if (btn) btn.disabled = true;
+                return;
+            }
+            const coins = Number(document.getElementById('shopAddMb').value) || 0;
+            const p = shopPreview(q.quota, q.pricing, coins);
+            const cur = q.quota;
+            box.innerHTML = `
+                <div class="gh-shop-line"><span>每 1 鹅币</span><b>+${p.kbPerCoin} KB</b></div>
+                <div class="gh-shop-line"><span>本次生效</span><b>${p.eff} 鹅币 · +${p.gainKb} KB</b></div>
+                <div class="gh-shop-line"><span>花费</span><b>${p.price} 鹅币</b></div>
+                <div class="gh-shop-line"><span>站点总额度</span><b>${fmtKb(cur.totalKb)} → ${fmtKb(p.totalKb)}</b></div>
+                <div class="gh-shop-line"><span>额度上限</span><b>${fmtKb(cur.capKb)}</b></div>`;
+            if (btn) btn.disabled = p.eff < 1;
+        }
+
+        async function onShopSiteChange() {
+            const sel = document.getElementById('shopSite');
+            const tag = document.getElementById('shopQuotaTag');
+            if (!sel) return;
+            const slug = sel.value;
+            if (!slug) {
+                window.__shopQuota = null;
+                if (tag) tag.textContent = '';
+                renderShopPreview();
+                return;
+            }
+            const r = await coinApi('/api/coins/quota/' + encodeURIComponent(slug));
+            if (!r.ok) {
+                window.__shopQuota = null;
+                if (tag) tag.textContent = '额度读取失败';
+                renderShopPreview();
+                return;
+            }
+            window.__shopQuota = r.data;
+            if (tag) {
+                tag.textContent = `${r.data.type === 'project' ? '项目站' : '单文件站'} · 当前 ${fmtKb(r.data.quota.totalKb)} · 还能花 ${r.data.maxCoins} 币`;
+            }
+            const inp = document.getElementById('shopAddMb');
+            if (inp) {
+                inp.max = r.data.maxCoins;
+                if (Number(inp.value) > r.data.maxCoins) inp.value = r.data.maxCoins;
+                if (Number(inp.value) < 1) inp.value = 1;
+            }
+            renderShopPreview();
+        }
+
+        async function loadShopSites() {
+            const sel = document.getElementById('shopSite');
+            if (!sel) return;
+            const r = await coinApi('/api/my-sites');
+            const list = Array.isArray(r.data) ? r.data : (r.data.sites || []);
+            sel.innerHTML = list.length
+                ? list.map(x => `<option value="${escapeHtml(x.name)}">${escapeHtml(x.name)} (${escapeHtml(x.type)})</option>`).join('')
+                : '<option value="">暂无站点</option>';
+            if (!window.__shopBound) {
+                sel.addEventListener('change', onShopSiteChange);
+                const inp = document.getElementById('shopAddMb');
+                if (inp) inp.addEventListener('input', renderShopPreview);
+                window.__shopBound = true;
+            }
+        }
+
+        function openSkuPanel() {
+            const panel = document.getElementById('skuBuyPanel');
+            if (panel) panel.style.display = 'block';
+            onShopSiteChange();
+        }
+
+        async function loadShop() {
+            const grid = document.getElementById('skuGrid');
+            if (!grid) return;
+            const r = await coinApi('/api/coins/skus');
+            if (!r.ok) {
+                grid.innerHTML = '<div class="gh-shop-muted">商品载入失败</div>';
+                return;
+            }
+            grid.innerHTML = r.data.skus.map(k => `
+                <button type="button" class="gh-sku-card${k.enabled ? '' : ' gh-sku-off'}" data-code="${escapeHtml(k.code)}" ${k.enabled ? '' : 'disabled'}>
+                    <i class="${escapeHtml(k.icon)}" aria-hidden="true"></i>
+                    <div class="gh-sku-title">${escapeHtml(k.title)}</div>
+                    <div class="gh-sku-sub">${escapeHtml(k.subtitle)}</div>
+                    <span class="gh-sku-tag">${k.enabled ? '点击选购' : '即将上线'}</span>
+                </button>`).join('');
+            grid.querySelectorAll('.gh-sku-card:not(.gh-sku-off)').forEach(el => {
+                el.addEventListener('click', openSkuPanel);
+            });
+            await loadShopSites();
+            if (window.__shopPreSite) {
+                const sel = document.getElementById('shopSite');
+                if (sel) sel.value = window.__shopPreSite;
+                window.__shopPreSite = null;
+                openSkuPanel();
+            } else {
+                onShopSiteChange();
+            }
+        }
+
+        function goShopForSite(slug) {
+            window.__shopPreSite = slug;
+            navigateTo('shop');
+        }
+
+        async function doPurchase() {
+            const q = window.__shopQuota;
+            if (!q) { showToast('请先选择站点', 'error'); return; }
+            const add = Number(document.getElementById('shopAddMb').value) || 0;
+            const btn = document.getElementById('shopBuyBtn');
+            if (btn) btn.disabled = true;
+            const r = await coinApi('/api/coins/purchase', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ sku: 'site_quota', site: q.site, coins: add })
+            });
+            if (!r.ok) {
+                const msg = r.data.error === '鹅币不足'
+                    ? `还差 ${r.data.need} 鹅币，去签到`
+                    : (r.data.error || '购买失败');
+                showToast(msg, 'error');
+            } else {
+                showToast(`购买成功，花费 ${r.data.spent} 鹅币`);
+            }
+            await loadCoinSummary();
+            await onShopSiteChange();
+            if (btn) btn.disabled = false;
+        }
+
+        async function loadCoinLedger() {
+            const box = document.getElementById('coinLedger');
+            if (!box) return;
+            const r = await coinApi('/api/coins');
+            if (!r.ok) {
+                box.innerHTML = '<div class="gh-shop-muted">流水载入失败</div>';
+                return;
+            }
+            const rows = r.data.ledger || [];
+            if (!rows.length) {
+                box.innerHTML = '<div class="gh-shop-muted">还没有鹅币记录，去「我的」签到吧。</div>';
+                return;
+            }
+            const label = { checkin: '每日签到', purchase: '购买扩容', admin_adjust: '管理员调账' };
+            box.innerHTML = rows.map(x => `
+                <div class="gh-ledger-row">
+                    <div>
+                        <div class="gh-ledger-title">${escapeHtml(label[x.reason] || x.reason)}${x.site_name ? ' · ' + escapeHtml(x.site_name) : ''}</div>
+                        <div class="gh-ledger-time">${escapeHtml(String(x.created_at || '').slice(0, 19).replace('T', ' '))}</div>
+                    </div>
+                    <div class="gh-ledger-delta${x.delta < 0 ? ' minus' : ''}">${x.delta > 0 ? '+' : ''}${x.delta}</div>
+                </div>`).join('');
         }
 
         const fileInput = document.getElementById('fileInput');
-
         const mdFileInput = document.getElementById('mdFileInput');
-
-        function handleFile(file, target) {
-            if (!file) return;
-            const isMd = target === 'md';
-            const extRegex = isMd ? /\.(md|markdown)$/i : /\.(html?|htm)$/i;
-            const errorMsg = isMd ? '请上传 Markdown 文件' : '请上传 HTML 文件';
-            if (!file.name.match(extRegex)) {
-                showToast(errorMsg, 'error');
-                return;
-            }
-            if (file.size > 500 * 1024) {
-                showToast('文件超过 500KB 限制', 'error');
-                return;
-            }
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const content = e.target.result;
-                if (isMd) {
-                    document.getElementById('deploy-md').value = content;
-                } else {
-                    document.getElementById('deploy-html').value = content;
-                }
-                showToast('已载入: ' + file.name);
-            };
-            reader.readAsText(file);
-        }
-
-        fileInput.addEventListener('change', (e) => handleFile(e.target.files[0], 'html'));
-        mdFileInput.addEventListener('change', (e) => handleFile(e.target.files[0], 'md'));
-
         const projInput = document.getElementById('projInput');
         const projDropZone = document.getElementById('projDropZone');
         window.projFiles = [];
 
-        function setProjFiles(fileList) {
-            window.projFiles = Array.from(fileList || []).filter(f => f.size > 0);
-            const names = window.projFiles.map(f => f.webkitRelativePath || f.name);
-            const label = document.getElementById('projFileName');
-            if (window.projFiles.length) {
-                label.textContent = names.length > 3 ? names.slice(0, 3).join(', ') + ' 等 ' + names.length + ' 个文件' : names.join(', ');
-                projDropZone.classList.add('has-file');
-            } else {
-                label.textContent = '';
-                projDropZone.classList.remove('has-file');
-            }
+        /* 同一帧内的 change 与 input 只处理一次 */
+        function bindFileInput(input, handler) {
+            let queued = false;
+            const run = () => {
+                if (queued) return;
+                queued = true;
+                requestAnimationFrame(() => {
+                    queued = false;
+                    const f = input.files && input.files[0];
+                    if (!f) return;
+                    try { handler(f); } finally { input.value = ''; }
+                });
+            };
+            input.addEventListener('change', run);
+            input.addEventListener('input', run);
         }
 
-        projInput.addEventListener('change', (e) => setProjFiles(e.target.files));
+        function setFileStatus(id, msg, isError) {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.textContent = msg || '';
+            el.classList.toggle('error', !!isError);
+        }
+
+        function looksLikeText(file) {
+            const t = (file.type || '').toLowerCase();
+            if (!t || t.startsWith('text/')) return true;
+            return ['application/json', 'application/javascript', 'application/xml', 'application/xhtml+xml', 'application/octet-stream'].some(x => t.startsWith(x));
+        }
+
+        function looksLikeZip(file) {
+            if (/\.zip$/i.test(file.name)) return true;
+            const t = (file.type || '').toLowerCase();
+            return !t || t === 'application/octet-stream' || /zip/.test(t);
+        }
+
+        function handleFile(file, target) {
+            if (!file) return;
+            const isMd = target === 'md';
+            const nameEl = isMd ? 'mdFileName' : 'htmlFileName';
+            const errName = isMd ? '请上传 Markdown 文件' : '请上传 HTML 文件';
+            const extOk = isMd ? /\.(md|markdown)$/i.test(file.name) : /\.(html?|htm)$/i.test(file.name);
+            if (!extOk && !looksLikeText(file)) {
+                setFileStatus(nameEl, errName, true);
+                showToast(errName, 'error');
+                return;
+            }
+            if (file.size > 500 * 1024) {
+                setFileStatus(nameEl, '文件较大，最终大小由服务端按站点额度判定', false);
+            }
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const content = e.target.result;
+                if (typeof content === 'string' && content.indexOf('\u0000') >= 0) {
+                    setFileStatus(nameEl, '文件内容不是文本，请重新选择', true);
+                    showToast('文件内容不是文本', 'error');
+                    return;
+                }
+                document.getElementById(isMd ? 'deploy-md' : 'deploy-html').value = content;
+                setFileStatus(nameEl, '已选择：' + file.name);
+                showToast('已载入: ' + file.name);
+            };
+            reader.onerror = () => {
+                setFileStatus(nameEl, '读取失败，请重新选择文件', true);
+                showToast('读取文件失败', 'error');
+            };
+            reader.onabort = reader.onerror;
+            reader.readAsText(file);
+        }
+
+        function setProjFiles(fileList) {
+            window.projFiles = Array.from(fileList || []).filter(f => f.size > 0);
+            const label = document.getElementById('projFileName');
+            if (!label) return;
+            const list = window.projFiles;
+            if (!list.length) {
+                label.textContent = '';
+                label.classList.remove('error');
+                projDropZone.classList.remove('has-file');
+                return;
+            }
+            if (!looksLikeZip(list[0])) {
+                window.projFiles = [];
+                label.textContent = '请选择 .zip 压缩包';
+                label.classList.add('error');
+                projDropZone.classList.remove('has-file');
+                showToast('请选择 .zip 压缩包', 'error');
+                return;
+            }
+            const names = list.map(f => f.webkitRelativePath || f.name);
+            label.textContent = names.length > 3 ? names.slice(0, 3).join(', ') + ' 等 ' + names.length + ' 个文件' : names.join(', ');
+            label.classList.remove('error');
+            projDropZone.classList.add('has-file');
+        }
+
+        bindFileInput(fileInput, f => handleFile(f, 'html'));
+        bindFileInput(mdFileInput, f => handleFile(f, 'md'));
+        bindFileInput(projInput, f => setProjFiles([f]));
 
         projDropZone.addEventListener('dragover', (e) => {
             e.preventDefault();
@@ -621,35 +1020,45 @@
         function handleEditFile(file, target) {
             if (!file) return;
             const isMd = target === 'md';
-            const extRegex = isMd ? /\.(md|markdown)$/i : /\.(html?|htm)$/i;
-            const errorMsg = isMd ? '请上传 Markdown 文件' : '请上传 HTML 文件';
-            if (!file.name.match(extRegex)) {
-                showToast(errorMsg, 'error');
+            const nameEl = isMd ? 'editMdFileName' : 'editHtmlFileName';
+            const errName = isMd ? '请上传 Markdown 文件' : '请上传 HTML 文件';
+            const extOk = isMd ? /\.(md|markdown)$/i.test(file.name) : /\.(html?|htm)$/i.test(file.name);
+            if (!extOk && !looksLikeText(file)) {
+                setFileStatus(nameEl, errName, true);
+                showToast(errName, 'error');
                 return;
             }
             if (file.size > 500 * 1024) {
-                showToast('文件超过 500KB 限制', 'error');
-                return;
+                setFileStatus(nameEl, '文件较大，最终大小由服务端按站点额度判定', false);
             }
             const reader = new FileReader();
             reader.onload = (e) => {
                 const content = e.target.result;
-                if (isMd) {
-                    document.getElementById('editMd').value = content;
-                } else {
-                    document.getElementById('editHtml').value = content;
+                if (typeof content === 'string' && content.indexOf('\u0000') >= 0) {
+                    setFileStatus(nameEl, '文件内容不是文本，请重新选择', true);
+                    showToast('文件内容不是文本', 'error');
+                    return;
                 }
+                document.getElementById(isMd ? 'editMd' : 'editHtml').value = content;
+                setFileStatus(nameEl, '已选择：' + file.name);
                 showToast('已载入: ' + file.name);
             };
+            reader.onerror = () => {
+                setFileStatus(nameEl, '读取失败，请重新选择文件', true);
+                showToast('读取文件失败', 'error');
+            };
+            reader.onabort = reader.onerror;
             reader.readAsText(file);
         }
 
-        editFileInput.addEventListener('change', (e) => handleEditFile(e.target.files[0], 'html'));
-        editMdFileInput.addEventListener('change', (e) => handleEditFile(e.target.files[0], 'md'));
+        bindFileInput(editFileInput, f => handleEditFile(f, 'html'));
+        bindFileInput(editMdFileInput, f => handleEditFile(f, 'md'));
 
         function selectSiteType(type) {
             document.querySelectorAll('.type-option').forEach(el => el.classList.remove('selected'));
-            document.querySelector(`.type-option input[value="${type}"]`).closest('.type-option').classList.add('selected');
+            const radio = document.querySelector(`.type-option input[value="${type}"]`);
+            radio.checked = true;
+            radio.closest('.type-option').classList.add('selected');
 
             const htmlGroup = document.getElementById('html-input-group');
             const mdGroup = document.getElementById('md-input-group');
@@ -671,6 +1080,7 @@
 
             const step3 = document.getElementById('ds-3');
             if (step3 && typeof deployStep !== 'undefined' && deployStep === 3) step3.classList.add('active');
+            renderDeployQuotaPreview();
         }
 
         let deployStep = 1;
@@ -682,6 +1092,7 @@
                 const slug = document.getElementById('deploy-slug').value.trim();
                 if (!slug) { showToast('请输入网站名称', 'error'); return; }
                 if (!/^[\u4e00-\u9fa5a-zA-Z0-9_\-.~]{1,64}$/.test(slug)) { showToast('名称格式不正确', 'error'); return; }
+                loadDeployQuotaForSlug(slug);
             }
 
             const cur = document.getElementById('deploy-panel-' + deployStep);
@@ -754,7 +1165,14 @@
             const slug = document.getElementById('deploy-slug').value.trim();
             const siteType = document.querySelector('input[name="siteType"]:checked').value;
             const btn = document.getElementById('deployBtn');
+            const buyEnabled = document.getElementById('deployBuyQuota');
+            const buyInput = document.getElementById('deployBuyCoins');
+            let buyCoins = buyEnabled && buyEnabled.checked ? Number(buyInput && buyInput.value) : 0;
             let html, md, zipB64;
+
+            if (buyCoins && (!Number.isInteger(buyCoins) || buyCoins < 1)) {
+                showToast('扩容鹅币数须为正整数', 'error'); return;
+            }
 
             if (siteType === 'md') {
                 md = document.getElementById('deploy-md').value;
@@ -773,13 +1191,21 @@
 
             if (siteType === 'project') {
                 const f = window.projFiles[0];
-                if (!f || !/\.zip$/i.test(f.name)) { showToast('请选择 .zip 压缩包', 'error'); return; }
+                if (!f || !looksLikeZip(f)) { showToast('请选择 .zip 压缩包', 'error'); return; }
                 try {
                     zipB64 = await blobToBase64(f);
                 } catch (err) {
                     showToast('读取 zip 失败: ' + (err.message || '未知错误'), 'error'); return;
                 }
             }
+
+            try {
+                const qres = await apiFetch(API_URL + '/api/coins/quota/' + encodeURIComponent(slug));
+                if (qres.ok) {
+                    const ok = await showConfirm('覆盖站点', `站点「${slug}」已存在，提交将覆盖原内容。继续吗？`);
+                    if (!ok) return;
+                }
+            } catch { }
 
             btn.disabled = true;
             btn.innerHTML = '<span class="infinity-btn"></span> 部署中...';
@@ -805,7 +1231,7 @@
             }
 
             try {
-                const body = { slug };
+                const body = { slug, buyCoins };
                 if (siteType === 'md') {
                     body.md = md;
                 } else if (siteType === 'project') {
@@ -825,6 +1251,7 @@
                     document.getElementById('deploy-slug').value = '';
                     if (siteType === 'md') {
                         document.getElementById('deploy-md').value = '';
+                        setFileStatus('mdFileName', '');
                     } else if (siteType === 'project') {
                         window.projFiles = [];
                         projFileName.textContent = '';
@@ -832,8 +1259,17 @@
                         projInput.value = '';
                     } else {
                         document.getElementById('deploy-html').value = '';
+                        setFileStatus('htmlFileName', '');
                     }
-                    showToast('部署成功!');
+                    showToast(data.purchase && data.purchase.spent
+                        ? `部署成功，花费 ${data.purchase.spent} 鹅币`
+                        : '部署成功!');
+                    if (buyEnabled) buyEnabled.checked = false;
+                    if (buyInput) buyInput.value = '1';
+                    window.__deployExistingQuota = null;
+                    toggleDeployQuota();
+                    loadDeployCoinOptions();
+                    loadCoinSummary();
                     if (document.getElementById('macosSubmit') && document.getElementById('macosSubmit').checked) {
                         submitToMacos(slug);
                     }
@@ -983,6 +1419,7 @@
                         <div class="detail-actions">
                             <a href="${visitUrl}" target="_blank" class="btn btn-primary"><i class="fas fa-external-link-alt"></i> 访问</a>
                             ${siteType !== 'project' ? `<button class="btn" onclick="editSite('${attrJs(s.name)}','${s.type}');return false;"><i class="fas fa-edit"></i> 编辑</button>` : ''}
+                            <button class="btn" onclick="goShopForSite('${attrJs(s.name)}');return false;"><i class="fas fa-hard-drive"></i> 扩容</button>
                             <button class="btn btn-danger" onclick="confirmDelete('${attrJs(s.name)}');return false;"><i class="fas fa-trash"></i> 删除</button>
                         </div>
                     </div>
@@ -990,6 +1427,7 @@
                         <span><i class="fas fa-eye"></i> 访问量：${s.visit_count || 0}</span>
                         <span><i class="fas fa-calendar"></i> 创建：${formatDate(s.created_at)}</span>
                         <span><i class="fas fa-clock"></i> 更新：${formatTime(new Date(s.updated_at))}</span>
+                        <span><i class="fas fa-database"></i> 额度：${data.quota ? fmtKb(data.quota.totalKb) + ' / 上限 ' + fmtKb(data.quota.capKb) : '默认'}</span>
                         <span id="macosStatusCell" style="display:none;"><i class="fab fa-apple"></i> macOS 审核：<span id="macosStatusText">查询中...</span></span>
                     </div>
                     <div class="detail-files-title">文件列表（${data.files.length}）</div>
@@ -1081,7 +1519,7 @@
                 const content = String(reader.result).split(',')[1];
                 if (!content) { showToast('读取文件失败', 'error'); return; }
                 const bytes = Math.ceil((content.length * 3) / 4);
-                if (bytes > 200 * 1024) { showToast('文件超过 200KB', 'error'); return; }
+                if (bytes > 200 * 1024) { showToast('文件较大，将由服务端按站点额度判定'); }
                 const token = localStorage.getItem('sb_token');
                 if (!token) { showToast('请先登录', 'error'); return; }
                 try {
@@ -1139,7 +1577,7 @@
             const content = document.getElementById('projFileContent').value;
             const token = localStorage.getItem('sb_token');
             if (!token) { showToast('请先登录', 'error'); return; }
-            if (content.length > 200 * 1024) { showToast('单文件超过 200KB', 'error'); return; }
+            if (content.length > 200 * 1024) { showToast('文件较大，将由服务端按站点额度判定'); }
             const btn = document.getElementById('projFileSaveBtn');
             btn.disabled = true;
             btn.innerHTML = '<span class="infinity-btn"></span> 保存中...';
@@ -1477,40 +1915,6 @@
                 }, speed);
             });
         }
-        function welcomeTypewriter(el, nick) {
-            return new Promise(resolve => {
-                el.textContent = '';
-                el.classList.add('typing');
-                const parts = nick
-                    ? [{ t: 'Hi！', cls: '' }, { t: nick, cls: 'accent' }, { t: '，欢迎回来。', cls: '' }]
-                    : [{ t: 'Hi！欢迎回来。', cls: '' }];
-                let pi = 0, ci = 0;
-                let currentSpan = document.createElement('span');
-                el.appendChild(currentSpan);
-                function step() {
-                    if (pi >= parts.length) {
-                        el.classList.remove('typing');
-                        resolve();
-                        return;
-                    }
-                    const part = parts[pi];
-                    if (ci === 0 && part.cls) currentSpan.className = part.cls;
-                    if (ci < part.t.length) {
-                        currentSpan.textContent += part.t.charAt(ci++);
-                        setTimeout(step, 55);
-                    } else {
-                        pi++;
-                        ci = 0;
-                        if (pi < parts.length) {
-                            currentSpan = document.createElement('span');
-                            el.appendChild(currentSpan);
-                        }
-                        step();
-                    }
-                }
-                step();
-            });
-        }
         function getTwTargets(pageId) {
             const page = document.getElementById('page-' + pageId);
             if (!page) return [];
@@ -1530,37 +1934,8 @@
             const splash = document.getElementById('splashScreen');
             if (splash) splash.remove();
             document.body.classList.remove('splash-active');
-
-            const welcome = document.getElementById('welcomeScreen');
-            const welcomeText = document.getElementById('welcomeText');
-            let showWelcome = true;
-            try {
-                const p = JSON.parse(localStorage.getItem('preferences') || '{}');
-                showWelcome = p.showWelcome !== false;
-            } catch (e) {}
-
-            if (welcome && welcomeText && showWelcome) {
-                getTwTargets('overview').forEach(el => { el.textContent = ''; });
-
-                const nickEl = document.getElementById('account-nickname');
-                const nick = (nickEl && nickEl.textContent && nickEl.textContent !== '未设置') ? nickEl.textContent : '';
-
-                welcome.classList.add('show');
-                welcomeTypewriter(welcomeText, nick).then(() => {
-                    setTimeout(() => {
-                        welcome.classList.remove('show');
-                        welcome.classList.add('hide');
-                        setTimeout(() => {
-                            welcome.remove();
-                            runPageTypewriter('overview');
-                        }, 700);
-                    }, 1900);
-                });
-            } else {
-                if (welcome) welcome.remove();
-                runPageTypewriter('overview');
-            }
             window.__splashDone = true;
+            runPageTypewriter('overview');
         }, 3300);
 
         loadSites();

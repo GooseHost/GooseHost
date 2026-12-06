@@ -1,0 +1,75 @@
+// ===== 站点额度 =====
+// 额度只从 gh_site 读取，请求体里的任何额度字段都不参与判定。
+
+const KB = 1024;
+
+export const QUOTA_COLUMNS = 'owner_id, type, name, created_at, updated_at, visit_count, quota_total_kb, quota_purchased_at';
+
+export const MAX_PROJECT_FILES = 30;
+
+export const QUOTA_DEFAULTS = Object.freeze({
+  baseProjectKb: 2048,
+  baseSingleKb: 500,
+  capProjectKb: 20480,
+  capSingleKb: 2048,
+  kbPerCoin: 100,
+  maxCoins: 1000,
+});
+
+function intOr(v, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+export function quotaFor(site) {
+  const isProject = site?.type === 'project';
+  const d = QUOTA_DEFAULTS;
+  const base = isProject ? d.baseProjectKb : d.baseSingleKb;
+  const capKb = isProject ? d.capProjectKb : d.capSingleKb;
+  const totalKb = Math.min(capKb, intOr(site?.quota_total_kb, base));
+  return {
+    isProject,
+    totalKb,
+    totalBytes: totalKb * KB,
+    capKb,
+    maxFiles: MAX_PROJECT_FILES,
+    purchased: !!site?.quota_purchased_at,
+  };
+}
+
+export function utf8Bytes(text) {
+  return new TextEncoder().encode(String(text ?? '')).byteLength;
+}
+
+export function zipB64Limit(quota) {
+  return Math.min(Math.ceil(quota.totalBytes * 4 / 3 * 1.1), 40 * 1024 * 1024);
+}
+
+export function pricingFrom(skuConfig) {
+  const c = skuConfig || {};
+  const d = QUOTA_DEFAULTS;
+  return {
+    kbPerCoin: intOr(c.kb_per_coin, d.kbPerCoin),
+    capProjectKb: intOr(c.cap_project_kb, d.capProjectKb),
+    capSingleKb: intOr(c.cap_single_kb, d.capSingleKb),
+    maxCoins: intOr(c.max_coins, d.maxCoins),
+  };
+}
+
+export function remainingCoins(quota, pricing) {
+  const room = Math.max(0, quota.capKb - quota.totalKb);
+  return Math.max(0, Math.min(pricing.maxCoins, Math.ceil(room / pricing.kbPerCoin)));
+}
+
+export function previewQuota(quota, coins, pricing) {
+  const max = remainingCoins(quota, pricing);
+  const eff = Math.max(0, Math.min(Number(coins) || 0, max));
+  const totalKb = Math.min(quota.capKb, quota.totalKb + eff * pricing.kbPerCoin);
+  return {
+    effectiveCoins: eff,
+    price: eff,
+    gainKb: totalKb - quota.totalKb,
+    totalKb,
+    kbPerCoin: pricing.kbPerCoin,
+  };
+}

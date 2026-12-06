@@ -99,6 +99,8 @@ curl https://page.goose.cc.cd/api/me \
   "id": "uuid",
   "email": "user@example.com",
   "nickname": "大鹅",
+  "avatar_url": "",
+  "bio": "",
   "authType": "api_key"
 }
 ```
@@ -108,6 +110,9 @@ curl https://page.goose.cc.cd/api/me \
 | id | string | 用户 UUID |
 | email | string | 注册邮箱 |
 | nickname | string | 昵称，未设置时为空字符串 |
+| avatar_url | string | 头像图片直链，未设置为空字符串 |
+| bio | string | 个人简介，未设置为空字符串 |
+| profile | object | 广场资料（昵称、头像、简介、帖子/关注/粉丝计数） |
 | authType | string | 凭证类型，使用密钥时恒为 `api_key` |
 
 **错误响应**
@@ -225,7 +230,7 @@ curl https://page.goose.cc.cd/api/me \
 | 创建 / 更新 / 删除站点 | `POST /api/create`、`/api/update`、`/api/delete` |
 | 读取站点内容 | `GET /api/file/:slug`、`/api/site-files/:slug` |
 | 多文件站点读写删 | `GET` `PUT` `DELETE /api/proj-file/:slug/:path` |
-| 广场只读 | `GET /api/play/posts`、`/api/play/me`、`/api/play/feed` 等 |
+| 广场只读 | `GET /api/play/posts`、`/api/play/feed` 等 |
 | macOS 审核状态 | `GET /api/macos/status` |
 
 **❌ 拒绝（返回 403）**
@@ -236,7 +241,8 @@ curl https://page.goose.cc.cd/api/me \
 | **AI 生图** | `POST /api/ai/image` | 同上，按量计费 |
 | **AI 联网检索** | `POST /api/ai/search` | 同上，按量计费（Tavily 额度） |
 | 广场发帖 / 评论 / 点赞 / 关注 | `POST /api/play/*` 写操作 | 以你名义的社交行为，且易被脚本刷 |
-| 修改昵称 | `PUT /api/me` | 账号设置 |
+| 修改资料（昵称/头像/简介） | `PUT /api/me` | 账号设置 |
+| 签到 / 购买扩容 | `POST /api/coins/*` | 鹅币只认登录会话 |
 | 注销账号 | `POST /api/delete-account` | 不可逆 |
 | 管理密钥本身 | `/api/tokens` | 防止凭证自我增殖 |
 | 提交 macOS 审核 | `POST /api/macos/submit` | 以你名义提交申请 |
@@ -278,9 +284,11 @@ Authorization: Bearer gooseh-3C4oW5TsKpQr7XvN2mHd9LzYbAFgE1uGm
 ### 2.1 通用规则
 
 - **Slug 规则**：长度 1~64，仅允许 `a-zA-Z0-9_-.~`（**不支持中文**）。
-- **内容大小限制**：
-  - HTML / Markdown 内容：≤ **500 KB**。
-  - 多文件站点：单文件 ≤ **200 KB**，总解压后 ≤ **2 MB**，文件数 ≤ **50**。
+- **内容大小限制**：一律按 **UTF-8 字节**计算，由服务端按该站点当前额度判定，请求体中的额度字段无效。
+  - 未扩容默认：HTML / Markdown 站点总容量 ≤ **500 KB**；多文件项目站总解压后 ≤ **2048 KB**、最多 **30 个文件**，**不限制单个文件大小**。
+  - 文件数 30 是平台上限，不随扩容变化，也不能单独购买。
+  - 购买「站点扩容」后额度随站点记录生效，网页端、CLI、开放 API 调用同一个后端判定。
+  - 额度可用 `GET /api/coins/quota/:slug` 查询（需登录会话），返回 `quota`、`pricing` 与 `maxCoins`。
 
 ---
 
@@ -288,7 +296,7 @@ Authorization: Bearer gooseh-3C4oW5TsKpQr7XvN2mHd9LzYbAFgE1uGm
 
 **端点**：`POST /api/create`
 
-根据请求体字段决定类型：
+根据请求体字段决定类型。创建时可附带 `"buyCoins": 3`，表示按默认额度购买到「3 币档位」，服务端会按后台定价补足差额并把额度写入站点记录；`buyCoins` 为 0 或不传时不花币。该字段只接受登录会话，API 密钥调用带 `buyCoins` 会返回 `403`；价格、封顶与余额校验都在服务端完成，请求体中的额度字段无效。若购买后文件上传失败，额度保留在同名站点记录上，重试同名提交不会重复扣币。
 
 #### 2.2.1 HTML 站点
 
@@ -327,7 +335,7 @@ Authorization: Bearer gooseh-3C4oW5TsKpQr7XvN2mHd9LzYbAFgE1uGm
 - 必须包含 `index.html` 或 `index.md`。
 - 允许的扩展名（白名单）：`html, htm, css, js, mjs, cjs, md, markdown, json, txt, text, svg, xml, yml, yaml, toml, ini, conf, cfg, csv, ts, tsx, jsx, py, c, cpp, cc, h, hpp, java, go, rs, sh, bash, zsh, vue, svelte, wasm`
 - 禁止绝对路径、`..` 穿越、反斜杠。
-- Base64 编码后长度 ≤ **3 MB**。
+- Base64 编码后长度按站点总量额度换算，未扩容时约 **3 MB**；项目站不校验单个文件大小。
 
 **访问 URL**：`/p/<slug>`（子路径自动支持，如 `/p/<slug>/sub/page.html`）
 
@@ -338,16 +346,23 @@ Authorization: Bearer gooseh-3C4oW5TsKpQr7XvN2mHd9LzYbAFgE1uGm
   "success": true,
   "name": "my-blog",
   "type": "html",      // 或 "md" / "project"
-  "url": "https://page.goose.cc.cd/s/my-blog"
+  "overwritten": false,
+  "url": "https://page.goose.cc.cd/s/my-blog",
+  "quotaTotalKb": 500,
+  "purchase": null
 }
 ```
+
+若本次创建花币扩容，`purchase` 会返回数据库函数的扣币结果（含 `spent`、`balance` 等），`quotaTotalKb` 为购买后的服务端额度。
+
+**同名覆盖**：若 slug 已存在且属于当前账号、类型一致，`POST /api/create` 会覆盖原内容并保留访问量与额度，`overwritten` 为 `true`；属于他人或类型不一致仍返回 `409`。
 
 **限流**：每 IP 每 60 秒 **2** 次，超限锁定 10 分钟。
 
 **错误码**：
 
 - `400`：slug 非法、文件类型不允许、Zip 损坏、大小超限等。
-- `409`：slug 已被占用。
+- `409`：slug 被他人占用，或与已有站点类型不一致。
 - `429`：触发限流。
 
 ---
@@ -542,7 +557,29 @@ Authorization: Bearer gooseh-3C4oW5TsKpQr7XvN2mHd9LzYbAFgE1uGm
 
 ---
 
-## 6. 错误码与限流速查
+## 6. 鹅币与站点额度
+
+鹅币接口**只接受登录会话**，用 API 密钥调用一律返回 `403`。签到与购买都在数据库函数内完成，余额不会为负。
+
+| 端点 | 说明 |
+|------|------|
+| `GET /api/coins/skus` | 商品列表，`enabled=false` 的卡片尚未上架 |
+| `GET /api/coins` | 余额、连签天数、今日是否已签、最近 20 条流水 |
+| `GET /api/coins/create-options` | 创建页用的余额、当前定价、单文件站与项目站默认额度 |
+| `POST /api/coins/checkin` | 每日签到发币，同日重复返回 `already: true` |
+| `GET /api/coins/quota/:slug` | 站点当前额度、还能花几币、当前定价 |
+| `POST /api/coins/purchase` | 购买扩容，body 为 `{ "sku":"site_quota", "site":"x", "coins":3 }` |
+
+签到第 1 天 5 鹅币，连签每天 +1、封顶 10，断签重置；日界按 Asia/Shanghai。
+定价由后台调整，默认 **1 鹅币 = 100 KB**，只接受正整数。购买时填的是「花几鹅币」，实际增加的容量 = 币数 × 每币 KB 数；后台调价后商店输入框粒度自动跟着变。
+
+项目站总量封顶 **20480 KB**、固定 30 个文件、单文件不限制大小；单文件站封顶 **2048 KB**，同样参与购买。
+`coins` 超出剩余空间时按实际可买的整币数收费，服务端函数内重算，不信任客户端传值。
+购买后的额度写入站点记录，`/api/create`、`/api/update`、`/api/proj-file` 与 zip 上传全部读取它；CLI 调用无需额外参数。
+
+---
+
+## 7. 错误码与限流速查
 
 ### HTTP 状态码
 
@@ -565,6 +602,7 @@ Authorization: Bearer gooseh-3C4oW5TsKpQr7XvN2mHd9LzYbAFgE1uGm
 | `/api/create` | 每 IP 每 60 秒 2 次（锁定 10 分钟） |
 | `/api/update` | 每 IP 每 60 秒 10 次 |
 | `/api/me` (PUT) | 每 IP 每 60 秒 20 次 |
+| `/api/coins/checkin`、`/api/coins/purchase` | 每 IP 每 60 秒 5 次 |
 | `/api/forgot-password` | IP 每小时 5 次 + 邮箱每小时 3 次 |
 | `/api/reset-password` | 每 IP 每小时 10 次 |
 | `/api/delete-account` | 每 IP 每小时 3 次 |
@@ -574,7 +612,7 @@ Authorization: Bearer gooseh-3C4oW5TsKpQr7XvN2mHd9LzYbAFgE1uGm
 
 ---
 
-## 7. 补充说明
+## 8. 补充说明
 
 - **时区**：所有时间戳为 UTC（ISO 8601）。
 - **Slug 唯一性**：三种站点类型共享同一命名空间。

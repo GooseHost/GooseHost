@@ -61,7 +61,7 @@
     <!-- 全部用根绝对路径：本页会被 200 rewrite 到 /dashboard/deploy、/dashboard/mysite/xxx 等
          不同深度的 URL，相对路径会随地址栏变化而解析错。带 ?v= 的资源在 _headers 里长缓存，
          改内容时把版本号 +1 即可让浏览器拿新文件。 -->
-    <link rel="stylesheet" href="/dashboard/style.css?v=20261129">
+    <link rel="stylesheet" href="/dashboard/style.css?v=20261202e">
     <link rel="stylesheet" href="/dashboard/copilot.css?v=20261125">
     <link rel="stylesheet" href="/theme.css?v=20261125">
 </head>
@@ -71,9 +71,6 @@
             <path class="infinity-path" d="M 50,50 C 50,20 80,20 100,50 C 120,80 150,80 150,50 C 150,20 120,20 100,50 C 80,80 50,80 50,50 Z" />
         </svg>
         <img src="/logo.svg" class="splash-logo" alt="GooseHost">
-    </div>
-    <div class="welcome-screen" id="welcomeScreen">
-        <div class="welcome-text" id="welcomeText"></div>
     </div>
     <div id="bgLayer" class="bg-layer"></div>
     <!-- 底部悬浮 tab 栏 -->
@@ -256,6 +253,27 @@
                             </label>
                             </div>
                         </div>
+                        <!-- 扩容 -->
+                        <div class="form-group gh-create-quota" id="deployQuotaBox">
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem;">
+                                <span style="color:var(--gh-fg); font-size:0.85rem; font-weight:600;">扩容</span>
+                                <label class="toggle" style="flex-shrink:0;">
+                                    <input type="checkbox" id="deployBuyQuota" onchange="toggleDeployQuota()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                            <div id="deployQuotaFields" style="display:none; margin-top:0.8rem; border-top:1px solid rgba(2,255,142,0.12); padding-top:0.8rem;">
+                                <div class="gh-create-quota-head">
+                                    <span>🪙 <b id="deployCoinBalance">--</b> 鹅币可用</span>
+                                </div>
+                                <div class="gh-create-quota-row">
+                                    <span>目标档位</span>
+                                    <input type="number" id="deployBuyCoins" min="1" step="1" value="1" disabled oninput="renderDeployQuotaPreview()" aria-label="目标鹅币档位">
+                                    <span>鹅币</span>
+                                </div>
+                                <div class="gh-create-quota-preview" id="deployQuotaPreview">额度信息加载中…</div>
+                            </div>
+                        </div>
                         <!-- macOS 开发者计划 -->
                         <div class="form-group" style="margin-top: 1rem; padding:0.8rem 1rem; background:rgba(2,255,142,0.05); border:1px solid rgba(2,255,142,0.15); border-radius:8px;">
                             <div style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem;">
@@ -300,9 +318,10 @@
                     <div id="html-input-group">
                         <div class="form-group drop-target">
                             <label class="form-label">HTML 代码</label>
-                            <input type="file" id="fileInput" accept=".html,.htm" style="display:none;">
+                            <input type="file" id="fileInput" class="gh-file-input" accept=".html,.htm,text/html,text/plain">
                             <textarea id="deploy-html" placeholder="拖拽 .html 文件到此处，或粘贴代码..."></textarea>
                             <div class="drop-hint"><i class="fas fa-cloud-upload-alt"></i> 拖拽文件到输入框，或 <label for="fileInput" class="file-link">点击选择</label></div>
+                            <span class="gh-file-name" id="htmlFileName" role="status"></span>
                         </div>
                     </div>
 
@@ -310,13 +329,14 @@
                     <div id="md-input-group" style="display:none;">
                         <div class="form-group drop-target">
                             <label class="form-label">Markdown 内容</label>
-                            <input type="file" id="mdFileInput" accept=".md,.markdown" style="display:none;">
+                            <input type="file" id="mdFileInput" class="gh-file-input" accept=".md,.markdown,text/markdown,text/plain">
                             <textarea id="deploy-md" placeholder="拖拽 .md 文件到此处，或粘贴内容..."></textarea>
                             <div class="drop-hint"><i class="fas fa-cloud-upload-alt"></i> 拖拽文件到输入框，或 <label for="mdFileInput" class="file-link">点击选择</label></div>
                             <div class="form-hint">
                                 <i class="fas fa-info-circle"></i>
                                 支持标准 Markdown 语法，将自动渲染为 HTML
                             </div>
+                            <span class="gh-file-name" id="mdFileName" role="status"></span>
                         </div>
                     </div>
 
@@ -327,12 +347,12 @@
                             <div class="file-drop-zone" id="projDropZone">
                                 <i class="fas fa-cloud-upload-alt"></i>
                                 <p>拖拽 zip 压缩包到此处，或 <label for="projInput" class="file-link">点击选择</label></p>
-                                <input type="file" id="projInput" accept=".zip" style="display:none;">
-                                <span id="projFileName" class="file-name"></span>
+                                <input type="file" id="projInput" class="gh-file-input" accept=".zip,application/zip,application/x-zip-compressed">
+                                <span id="projFileName" class="file-name gh-file-name"></span>
                             </div>
                             <div class="form-hint">
                                 <i class="fas fa-info-circle"></i>
-                                压缩包内只支持代码/文本文件（html/css/js/md/json/svg/xml 等），单文件 ≤200KB，总共 ≤2MB，最多 50 个文件，需包含 index.html 或 index.md
+                                压缩包内只支持代码/文本文件，需包含 index.html 或 index.md。项目站不限制单个文件大小、最多 30 个文件，只按站点总容量判定；单文件站按额度判定。额度由服务端读取，扩容后自动放宽
                             </div>
                         </div>
                     </div>
@@ -367,154 +387,179 @@
             <div class="page" id="page-me">
                 <div class="page-header">
                     <h1 class="page-title tw-target" data-tw="我的"></h1>
-                    <p class="page-desc tw-target" data-tw="偏好、账户与服务状态"></p>
+                    <p class="page-desc tw-target" data-tw="个人资料、账号与密钥"></p>
                 </div>
 
-                
-                
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title"><i class="fas fa-code"></i> 设置</div>
-                    </div>
-                    <div class="setting-item">
-                        <div class="setting-info">
-                            <div class="setting-title">显示欢迎动画</div>
-                            <div class="setting-desc">开屏后展示全屏欢迎语</div>
+                <div class="gh-me-hero">
+                    <div class="gh-me-avatar" id="meAvatar"><span id="meAvatarFallback">鹅</span></div>
+                    <div class="card gh-me-card">
+                        <div class="gh-me-id">
+                            <div class="gh-me-nick" id="meNickname">-</div>
+                            <div class="gh-me-bio" id="meBio"></div>
+                            <div class="gh-me-email" id="account-email"></div>
                         </div>
-                        <label class="toggle">
-                            <input type="checkbox" id="toggle-welcome" onchange="savePreferences()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-
-                </div>
-                
-                
-                
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title"><i class="fas fa-database"></i> 本地存储</div>
-                    </div>
-                    <div class="setting-item">
-                        <div class="setting-info">
-                            <div class="setting-title">清除本地数据</div>
-                            <div class="setting-desc">删除所有保存在本地的数据</div>
+                        <div class="gh-coin-row">
+                            <div class="gh-coin-balance">
+                                <i class="fas fa-coins" aria-hidden="true"></i>
+                                <span id="meCoinBalance">0</span> 鹅币 · 连签 <span id="meCoinStreak">0</span> 天
+                            </div>
+                            <button class="btn btn-sm gh-checkin-btn" id="meCheckinBtn" onclick="doCheckin()">签到</button>
                         </div>
-                        <button class="btn btn-danger btn-sm" onclick="clearLocalData()">
-                            <i class="fas fa-trash"></i> 清除
-                        </button>
-                    </div>
-                </div>
-            
-
-
-                
-                
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title"><i class="fas fa-user"></i> 账户信息</div>
-                    </div>
-                    <div class="setting-item">
-                        <div class="setting-info">
-                            <div class="setting-title">昵称</div>
-                            <div class="setting-desc" id="account-nickname">-</div>
-                        </div>
-                        <button class="btn btn-sm" onclick="editNickname()" style="border:1px solid var(--border-focus); background:transparent; color:var(--accent);">
-                            <i class="fas fa-edit"></i> 修改
-                        </button>
-                    </div>
-                    <div class="setting-item">
-                        <div class="setting-info">
-                            <div class="setting-title">登录邮箱</div>
-                            <div class="setting-desc" id="account-email">-</div>
+                        <div class="gh-me-links">
+                            <button type="button" class="gh-me-link" onclick="navigateTo('settingsMe')">
+                                <i class="fas fa-id-card" aria-hidden="true"></i>
+                                <span>个人资料设置</span>
+                                <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="gh-me-link" onclick="navigateTo('settingsSafe')">
+                                <i class="fas fa-shield-halved" aria-hidden="true"></i>
+                                <span>账号安全设置</span>
+                                <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="gh-me-link" onclick="navigateTo('settingsKeys')">
+                                <i class="fas fa-key" aria-hidden="true"></i>
+                                <span>API 密钥</span>
+                                <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="gh-me-link" onclick="navigateTo('shop')">
+                                <i class="fas fa-store" aria-hidden="true"></i>
+                                <span>鹅币商店</span>
+                                <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                            </button>
+                            <button type="button" class="gh-me-link" onclick="navigateTo('coins')">
+                                <i class="fas fa-receipt" aria-hidden="true"></i>
+                                <span>鹅币明细</span>
+                                <i class="fas fa-chevron-right" aria-hidden="true"></i>
+                            </button>
+                            <a class="gh-me-link" href="https://status.goose.cc.cd/" target="_blank" rel="noopener">
+                                <i class="fas fa-server" aria-hidden="true"></i>
+                                <span>系统状态</span>
+                                <i class="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                            </a>
                         </div>
                     </div>
                 </div>
+            </div>
 
-                <!-- ===== API 密钥 ===== -->
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title">
-                            <i class="fas fa-key"></i> API 密钥
-                            <span id="tokenCount" style="margin-left:0.5rem; font-size:0.72rem; color:var(--gh-fg-3); font-weight:400;">0 / 20</span>
+            <div class="page" id="page-settingsMe">
+                <div class="page-header">
+                    <button class="btn gh-back-btn" onclick="navigateTo('me')"><i class="fas fa-arrow-left"></i> 返回我的</button>
+                    <h1 class="page-title">个人资料设置</h1>
+                    <p class="page-desc">昵称、头像与简介会同步到广场</p>
+                </div>
+                <div class="card gh-sub-card">
+                    <div class="gh-field">
+                        <label for="pfNickname">昵称</label>
+                        <input id="pfNickname" class="gh-input" maxlength="20" placeholder="2-20 个字符">
+                    </div>
+                    <div class="gh-field">
+                        <label for="pfAvatar">头像 URL</label>
+                        <input id="pfAvatar" class="gh-input" placeholder="https://… 图片直链">
+                        <div class="gh-avatar-preview">
+                            <img id="pfAvatarPreview" alt="头像预览">
+                            <span id="pfAvatarFallback" class="gh-avatar-fallback">?</span>
                         </div>
+                    </div>
+                    <div class="gh-field">
+                        <label for="pfBio">简介</label>
+                        <textarea id="pfBio" class="gh-input gh-textarea" maxlength="200" placeholder="一句话介绍自己（可留空）"></textarea>
+                    </div>
+                    <div class="gh-field">
+                        <label for="pfEmail">登录邮箱</label>
+                        <input id="pfEmail" class="gh-input" readonly>
+                    </div>
+                    <button class="btn btn-primary gh-save-btn" id="meSaveBtn" onclick="saveMeProfile()">
+                        <i class="fas fa-save"></i> 保存资料
+                    </button>
+                </div>
+            </div>
+
+            <div class="page" id="page-settingsSafe">
+                <div class="page-header">
+                    <button class="btn gh-back-btn" onclick="navigateTo('me')"><i class="fas fa-arrow-left"></i> 返回我的</button>
+                    <h1 class="page-title">账号安全设置</h1>
+                    <p class="page-desc">登录状态与账号存续</p>
+                </div>
+                <div class="card gh-sub-card">
+                    <div class="gh-action-row">
+                        <div class="gh-action-info">
+                            <div class="gh-action-title">退出登录</div>
+                            <div class="gh-action-desc">清除登录状态，返回登录页</div>
+                        </div>
+                        <button class="btn btn-danger" onclick="logout()"><i class="fas fa-sign-out-alt"></i> 退出登录</button>
+                    </div>
+                    <div class="gh-action-row">
+                        <div class="gh-action-info">
+                            <div class="gh-action-title">注销账号</div>
+                            <div class="gh-action-desc">删除全部站点与文件，且不可恢复</div>
+                        </div>
+                        <button class="btn btn-danger" onclick="confirmDeleteAccount()"><i class="fas fa-user-slash"></i> 注销账号</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="page" id="page-settingsKeys">
+                <div class="page-header">
+                    <button class="btn gh-back-btn" onclick="navigateTo('me')"><i class="fas fa-arrow-left"></i> 返回我的</button>
+                    <h1 class="page-title">API 密钥</h1>
+                    <p class="page-desc">用于 CLI 与脚本调用</p>
+                </div>
+                <div class="card gh-sub-card">
+                    <div class="gh-sub-toolbar">
+                        <span id="tokenCount">0 / 20</span>
                         <button class="btn btn-sm" id="createTokenBtn" onclick="showCreateTokenModal()" style="border:1px solid var(--border-focus); background:transparent; color:var(--accent);">
                             <i class="fas fa-plus"></i> 新建密钥
                         </button>
                     </div>
-
-                    <div class="setting-item" style="align-items:flex-start; border:none; padding-top:0.25rem;">
-                        <div class="setting-info">
-                            <div class="setting-title">用于 CLI 与脚本调用</div>
-                            <div class="setting-desc">
-                                长期有效、不会因登录会话刷新而失效，适合命令行工具与自动化脚本。
-                                密钥仅创建时显示一次，请妥善保存；泄露后可随时吊销。
-                            </div>
-                        </div>
+                    <div class="gh-sub-note">
+                        长期有效、不会因登录会话刷新而失效，适合命令行工具与自动化脚本。
+                        密钥仅创建时显示一次，请妥善保存；泄露后可随时吊销。
                     </div>
-
-                    <div id="tokenList" style="margin-top:0.5rem;">
+                    <div id="tokenList">
                         <div class="loading"><i class="fas fa-spinner fa-spin"></i> 加载中…</div>
                     </div>
-
-                    <!-- ===== 推荐的第三方应用 ===== -->
-                    <div class="setting-item" style="align-items:flex-start; border-top:1px solid var(--border); margin-top:0.5rem; padding-top:0.9rem;">
-                        <div class="setting-info">
-                            <div class="setting-title">推荐的第三方应用</div>
-                            <div class="setting-desc">
-                                <a href="https://gscel.longmoon.top/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600;">Goosecel</a>
-                                —— 第三方 GooseHost 管理界面，把上面创建的密钥粘贴进去即可查看和管理本站点的账号资源。
-                                它只做管理，不提供托管能力，站点仍然存储和运行在 GooseHost 上。
-                            </div>
-                        </div>
+                    <div class="gh-sub-note gh-sub-note-last">
+                        <a href="https://gscel.longmoon.top/" target="_blank" rel="noopener" style="color:var(--accent); text-decoration:none; font-weight:600;">Goosecel</a>
+                        —— 第三方 GooseHost 管理界面，把上面创建的密钥粘贴进去即可查看和管理本站点的账号资源。
+                        它只做管理，不提供托管能力，站点仍然存储和运行在 GooseHost 上。
                     </div>
                 </div>
+            </div>
 
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title"><i class="fas fa-sign-out-alt"></i> 退出登录</div>
-                    </div>
-                    <div class="setting-item">
-                        <div class="setting-info">
-                            <div class="setting-title">退出当前账户</div>
-                            <div class="setting-desc">清除登录状态,返回登录页面</div>
-                        </div>
-                        <button class="btn btn-danger" onclick="logout()">
-                            <i class="fas fa-sign-out-alt"></i> 退出登录
-                        </button>
-                    </div>
+            <div class="page" id="page-shop">
+                <div class="page-header">
+                    <button class="btn gh-back-btn" onclick="navigateTo('me')"><i class="fas fa-arrow-left"></i> 返回我的</button>
+                    <h1 class="page-title">鹅币商店</h1>
+                    <p class="page-desc">当前余额 <span id="shopBalance">0</span> 鹅币 · 签到每天可领</p>
                 </div>
-
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title"><i class="fas fa-user-slash"></i> 注销账号</div>
+                <div class="gh-sku-grid" id="skuGrid"><div class="loading">载入中…</div></div>
+                <div class="card gh-sub-card" id="skuBuyPanel" style="display:none; margin-top:1rem;">
+                    <div class="gh-sub-toolbar">
+                        <span>站点扩容</span>
+                        <span id="shopQuotaTag"></span>
                     </div>
-                    <div class="setting-item">
-                        <div class="setting-info">
-                            <div class="setting-title">永久删除账户</div>
-                            <div class="setting-desc">将删除你的全部站点与文件，且不可恢复</div>
-                        </div>
-                        <button class="btn btn-danger" onclick="confirmDeleteAccount()">
-                            <i class="fas fa-user-slash"></i> 注销账号
-                        </button>
+                    <div class="gh-field">
+                        <label for="shopSite">选择站点</label>
+                        <select id="shopSite" class="gh-input"></select>
                     </div>
+                    <div class="gh-field">
+                        <label for="shopAddMb">本次花几鹅币（默认 1 币 = 100KB）</label>
+                        <input id="shopAddMb" class="gh-input" type="number" min="1" max="1000" value="1">
+                    </div>
+                    <div class="gh-shop-preview" id="shopPreview"></div>
+                    <button class="btn btn-primary gh-save-btn" id="shopBuyBtn" onclick="doPurchase()">确认购买</button>
                 </div>
-            
+            </div>
 
-
-                <div class="card">
-                    <div class="card-header">
-                        <div class="card-title"><i class="fas fa-server"></i> 系统状态</div>
-                    </div>
-                    <div class="setting-item">
-                        <div class="setting-info">
-                            <div class="setting-title">服务运行状态</div>
-                            <div class="setting-desc">查看 API、部署与 CDN 的实时可用性</div>
-                        </div>
-                        <a class="btn btn-sm" href="https://status.goose.cc.cd/" target="_blank" rel="noopener" style="border:1px solid var(--border-focus); background:transparent; color:var(--accent);">
-                            <i class="fas fa-arrow-up-right-from-square"></i> 查看
-                        </a>
-                    </div>
+            <div class="page" id="page-coins">
+                <div class="page-header">
+                    <button class="btn gh-back-btn" onclick="navigateTo('me')"><i class="fas fa-arrow-left"></i> 返回我的</button>
+                    <h1 class="page-title">鹅币明细</h1>
+                    <p class="page-desc">签到与购买记录</p>
+                </div>
+                <div class="card gh-sub-card">
+                    <div class="gh-coin-summary" id="coinSummary"></div>
+                    <div id="coinLedger"><div class="loading">载入中…</div></div>
                 </div>
             </div>
 
@@ -624,7 +669,7 @@
                 <input type="hidden" id="projFilePath">
                 <textarea id="projFileContent" placeholder="文件内容..." style="font-family: Consolas, 'Courier New', monospace; font-size: 0.85rem; line-height: 1.6; padding: 12px; width: 100%; background: rgba(0,0,0,0.35); border: 1px solid rgba(2,255,142,0.2); border-radius: 6px; color:var(--gh-fg); resize: vertical;"></textarea>
                 <div id="projFileHint" style="flex:none; margin-top: 0.5rem; font-size: 0.78rem; color: var(--gh-fg-3); display: flex; align-items: center; gap: 0.3rem;">
-                    <i class="fas fa-info-circle"></i> 保存将覆盖原文件，单文件上限 200KB
+                    <i class="fas fa-info-circle"></i> 保存将覆盖原文件，站点总容量由服务端判定
                 </div>
             </div>
             <div class="modal-footer">
@@ -651,9 +696,10 @@
                 <div id="html-editor-panel">
                     <div class="form-group drop-target">
                         <label class="form-label">HTML 代码</label>
-                        <input type="file" id="editFileInput" accept=".html,.htm" style="display:none;">
+                        <input type="file" id="editFileInput" class="gh-file-input" accept=".html,.htm,text/html,text/plain">
                         <textarea id="editHtml" placeholder="拖拽 .html 文件到此处，或粘贴代码..." style="padding:12px;"></textarea>
                         <div class="drop-hint"><i class="fas fa-cloud-upload-alt"></i> 拖拽文件到输入框，或 <label for="editFileInput" class="file-link">点击选择</label></div>
+                        <span class="gh-file-name" id="editHtmlFileName" role="status"></span>
                     </div>
                 </div>
 
@@ -661,9 +707,10 @@
                 <div id="md-editor-panel" style="display:none;">
                     <div class="form-group drop-target">
                         <label class="form-label">Markdown 内容</label>
-                        <input type="file" id="editMdFileInput" accept=".md,.markdown" style="display:none;">
+                        <input type="file" id="editMdFileInput" class="gh-file-input" accept=".md,.markdown,text/markdown,text/plain">
                         <textarea id="editMd" placeholder="拖拽 .md 文件到此处，或粘贴内容..." style="padding:12px;"></textarea>
                         <div class="drop-hint"><i class="fas fa-cloud-upload-alt"></i> 拖拽文件到输入框，或 <label for="editMdFileInput" class="file-link">点击选择</label></div>
+                        <span class="gh-file-name" id="editMdFileName" role="status"></span>
                     </div>
                 </div>
             </div>
@@ -694,7 +741,7 @@
 
     <script type="module" src="/squircle.js?v=20261125"></script>
     <script src="/auth-session.js?v=20261125"></script>
-    <script src="/dashboard/app.js?v=20261129"></script>
+    <script src="/dashboard/app.js?v=20261202e"></script>
     <!-- showcase.js 是加图时唯一要动的文件，故意不带版本号：
          _headers 对它用 must-revalidate，改完刷新就生效，不用同步改 index.html。 -->
     <script src="/dashboard/showcase.js"></script>

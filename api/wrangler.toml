@@ -1,9 +1,12 @@
 name = "gh-site-api-production"
 main = "worker.js"
-compatibility_date = "2026-07-27"
+compatibility_date = "2026-12-06"
 
 [vars]
 CORS_ALLOW_ALL = "on"
+
+# 应急开关：设为 on 时关闭注册 / 建站 / 发帖等全部写入口。
+EMERGENCY_LOCKDOWN = ""
 
 # 额外的 CORS 来源（逗号分隔）。只在 CORS_ALLOW_ALL = "off" 时才需要登记。
 CORS_EXTRA_ORIGINS = ""
@@ -21,7 +24,7 @@ ADMIN_USER_IDS = "de90a631-30b0-4b4a-afe4-dba9dd72e288,4ee286ea-945e-44ad-8513-6
 # 只读管理员（只能看后台，所有写操作 403）：同样是逗号分隔的 UID。
 # 不填或留空 = 不启用该功能，现有行为完全不变。
 # 同一个 UID 若误填进两份名单，按「只读」处理（取权限更小的一方）。
-ADMIN_READONLY_USER_IDS = "b45f7838-f6a4-45d6-a8a2-af4e363ce5c2,c6e486a2-89cb-4728-88ff-ca6bebc9d378,17d2494a-d7df-4911-a740-8b7c6135b15d"
+ADMIN_READONLY_USER_IDS = ""
 
 AI_BASE_URL = "https://open.bigmodel.cn/api/paas/v4"
 AI_MODEL = "glm-4.7-flash,glm-4.6,glm-4-flash"
@@ -35,7 +38,7 @@ id = "12b92271a0a44fa692fa99e2a639a5f9"
 # Namespace: API_KEYS_KV
 [[kv_namespaces]]
 binding = "API_KEYS_KV"
-id = "a660a8cd825a488abe4cb38620450578"
+id = "315deb37af7a4a59b57d63439c461860"
 
 # Workers Rate Limiting bindings
 # 官方文档：https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/

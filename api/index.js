@@ -5,6 +5,7 @@ import { jsonResp } from './utils/response.js';
 import { bindRequestContext } from './utils/request-context.js';
 import { evaluateBlock, getClientIp } from './utils/block-rules.js';
 import { recordBlockHit } from './utils/block-audit.js';
+import { shouldBlockDuringLockdown } from './utils/emergency.js';
 
 import { handleRegister } from './auth/register.js';
 import { handleLogin } from './auth/login.js';
@@ -24,7 +25,7 @@ import { handleMySites } from './sites/my-sites.js';
 import { handleGetFile } from './sites/file.js';
 import { handleSiteFiles } from './sites/files.js';
 import { handleGetProjectFile, handlePutProjectFile, handleDeleteProjectFile } from './sites/project-file.js';
-import { handleServeSite } from './sites/serve.js';
+import { handleServeSite, notFound } from './sites/serve.js';
 import { handleServeProject } from './sites/project.js';
 
 import { handleAdminStats } from './admin/stats.js';
@@ -64,8 +65,6 @@ import {
   handlePlayListComments,
   handlePlayCreateComment,
   handlePlayDeleteComment,
-  handlePlayGetMe,
-  handlePlayUpdateMe,
   handlePlayGetProfile,
   handlePlayProfilePosts,
   handlePlayFollowList,
@@ -77,6 +76,12 @@ import {
 } from './play/index.js';
 
 // ===== Workers Entry =====
+import {
+  handleCoinSkus, handleCoinAccount, handleCoinCreateOptions, handleCoinCheckin,
+  handleCoinQuota, handleCoinPurchase,
+  handleAdminCoins, handleAdminCoinAdjust, handleAdminCoinConfig
+} from './coins.js';
+
 function makeHandler(inner) {
   return async (request, env, ctx) => {
     // 绑定执行上下文：让「访问计数」等非关键写操作可在响应后完成，
@@ -135,6 +140,13 @@ export default {
       }
     }
 
+    // === 应急熔断 ===
+    // 在 Cloudflare 控制台把 EMERGENCY_LOCKDOWN 设为 on 即可关闭全部写入口，
+    // 已有站点浏览、管理员后台、登录与令牌刷新保持可用，改回空值立即恢复。
+    if (shouldBlockDuringLockdown(env, method, url.pathname, pathParts)) {
+      return jsonResp({ error: '服务维护中，写入功能暂时关闭', maintenance: true }, 503, corsHeaders);
+    }
+
     // === 公开路由 ===
 
     // POST /api/register - 用户注册
@@ -175,6 +187,37 @@ export default {
     // PUT /api/me - 更新当前用户昵称
     if (url.pathname === '/api/me' && method === 'PUT') {
       return await handleUpdateMe(request, env, corsHeaders);
+    }
+
+    // GET /api/coins/skus - 商品墙
+    if (url.pathname === '/api/coins/skus' && method === 'GET') {
+      return await handleCoinSkus(request, env, corsHeaders);
+    }
+
+    // GET /api/coins - 余额与流水
+    if (url.pathname === '/api/coins' && method === 'GET') {
+      return await handleCoinAccount(request, env, corsHeaders);
+    }
+
+    // GET /api/coins/create-options - 创建页扩容选项
+    if (url.pathname === '/api/coins/create-options' && method === 'GET') {
+      return await handleCoinCreateOptions(request, env, corsHeaders);
+    }
+
+    // POST /api/coins/checkin - 每日签到
+    if (url.pathname === '/api/coins/checkin' && method === 'POST') {
+      return await handleCoinCheckin(request, env, corsHeaders);
+    }
+
+    // GET /api/coins/quota/:slug - 站点额度
+    if (pathParts[0] === 'api' && pathParts[1] === 'coins' && pathParts[2] === 'quota'
+        && pathParts[3] && method === 'GET') {
+      return await handleCoinQuota(request, env, corsHeaders, pathParts[3]);
+    }
+
+    // POST /api/coins/purchase - 购买扩容
+    if (url.pathname === '/api/coins/purchase' && method === 'POST') {
+      return await handleCoinPurchase(request, env, corsHeaders);
     }
 
     // === API Key 管理（需登录会话，不接受用 Key 自我增殖） ===
@@ -314,6 +357,21 @@ export default {
     }
 
     // === 管理员路由 ===
+
+    // GET /api/admin/coins - 鹅币流水
+    if (url.pathname === '/api/admin/coins' && method === 'GET') {
+      return await handleAdminCoins(request, env, corsHeaders);
+    }
+
+    // POST /api/admin/coins/adjust - 调账
+    if (url.pathname === '/api/admin/coins/adjust' && method === 'POST') {
+      return await handleAdminCoinAdjust(request, env, corsHeaders);
+    }
+
+    // POST /api/admin/coins/config - 调整每币额度
+    if (url.pathname === '/api/admin/coins/config' && method === 'POST') {
+      return await handleAdminCoinConfig(request, env, corsHeaders);
+    }
     // 只读管理员的统一闸门已在上方「需要认证的路由」之前执行，此处无需重复判断。
 
     // GET /api/admin/stats - 统计信息
@@ -470,16 +528,6 @@ export default {
       return await handlePlayFeed(request, env, corsHeaders);
     }
 
-    // GET /api/play/me - 我的广场资料（登录）
-    if (url.pathname === '/api/play/me' && method === 'GET') {
-      return await handlePlayGetMe(request, env, corsHeaders);
-    }
-
-    // PUT /api/play/me - 设置昵称/头像/简介（登录）
-    if (url.pathname === '/api/play/me' && method === 'PUT') {
-      return await handlePlayUpdateMe(request, env, corsHeaders);
-    }
-
     // POST /api/play/follow - 关注（登录）
     if (url.pathname === '/api/play/follow' && method === 'POST') {
       return await handlePlayFollow(request, env, corsHeaders);
@@ -552,9 +600,12 @@ export default {
 
     // === 404 ===
 
-    return new Response('Not Found', {
-      status: 404,
-      headers: { ...corsHeaders, 'Content-Type': 'text/plain' }
-    });
+    if (pathParts[0] === 'api') {
+      return new Response('Not Found', {
+        status: 404,
+        headers: { ...corsHeaders, 'Content-Type': 'text/plain' }
+      });
+    }
+    return notFound('页面不存在');
   })
 };

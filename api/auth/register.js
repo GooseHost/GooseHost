@@ -48,6 +48,11 @@ export async function handleRegister(request, env, corsHeaders) {
     return jsonResp({ error: '昵称仅支持中英文、数字、下划线、空格和连字符' }, 400, corsHeaders);
   }
 
+  const rl_email = await checkRateLimit(request, env, 'reg_email', email);
+  if (!rl_email.allowed) {
+    return jsonResp({ error: '注册过于频繁，请稍后再试' }, 429, corsHeaders);
+  }
+
   // 统一邮箱守卫：gh_block_rules 快照（支持后台增删 / observe 模式）+ 静态种子兜底
   const guard = await assertEmailAllowed(request, env, email);
   if (!guard.allowed) {
@@ -61,7 +66,7 @@ export async function handleRegister(request, env, corsHeaders) {
       'Content-Type': 'application/json',
       apikey: env.SUPABASE_ANON_KEY,
     },
-    body: JSON.stringify({ email, password, data: { nickname }, redirect_to: 'https://host.goose.cc.cd/login.html' }),
+    body: JSON.stringify({ email, password, data: { nickname, display_name: nickname, full_name: nickname }, redirect_to: 'https://host.goose.cc.cd/login.html' }),
   });
   const authData = await authRes.json();
 

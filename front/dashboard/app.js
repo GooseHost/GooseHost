@@ -67,6 +67,7 @@
                 radio.checked = on;
                 opt.classList.toggle('selected', on);
             });
+            positionTypePill(false);
         }
 
         function navigateTo(page) {
@@ -145,8 +146,15 @@
                 }).catch(() => {});
             } catch (e) {}
         })();
-        document.addEventListener('DOMContentLoaded', parseRoute);
-        if (document.readyState !== 'loading') parseRoute();
+        // 等整段脚本执行完再初始化路由：避免脚本已交互态时同步调用 parseRoute，
+        // 撞到下方 const/let 尚未初始化，导致整页 JS 中断、类型胶囊不初始化。
+        (function initRouteWhenReady() {
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', parseRoute, { once: true });
+            } else {
+                (window.queueMicrotask || function (fn) { Promise.resolve().then(fn); })(parseRoute);
+            }
+        })();
 
         /* 首页与部署共用一个 tab：概览时显示部署，其余页面显示首页 */
         const TAB_PAGES = { playground: 'playground', copilot: 'copilot', sites: 'sites', me: 'me' };
@@ -178,6 +186,31 @@
             if (!animate) pill.style.transition = 'none';
             pill.style.width = t.width + 'px';
             pill.style.transform = 'translateX(' + (t.left - b.left - border) + 'px)';
+            if (!animate) { void pill.offsetWidth; pill.style.transition = ''; }
+        }
+
+        /**
+         * 网站类型选中态滑块：与底部 tab 的 positionPill 同一套思路，
+         * 量测当前 .type-option.selected 的实际 rect，用 transform 平移 + width/height 过渡。
+         * 横排三列 / 竖排三行（≤600px）都由 rect 决定，不写死任何尺寸。
+         * 祖先 deploy-panel 处于 display:none 时 rect 全 0，直接跳过，
+         * 等面板显示后由 ResizeObserver 重算。
+         */
+        function positionTypePill(animate) {
+            const bar = document.getElementById('typeSelector');
+            const pill = document.getElementById('typePill');
+            const sel = bar && bar.querySelector('.type-option.selected');
+            if (!bar || !pill || !sel) return;
+            const b = bar.getBoundingClientRect();
+            const t = sel.getBoundingClientRect();
+            if (!t.width || !t.height) return;
+            const border = parseFloat(getComputedStyle(bar).borderLeftWidth) || 0;
+            if (!animate) pill.style.transition = 'none';
+            pill.style.width = t.width + 'px';
+            pill.style.height = t.height + 'px';
+            pill.style.transform = 'translate(' + (t.left - b.left - border) + 'px, ' + (t.top - b.top - border) + 'px)';
+            pill.classList.add('ready');
+            bar.classList.add('pill-ready');
             if (!animate) { void pill.offsetWidth; pill.style.transition = ''; }
         }
 
@@ -220,8 +253,26 @@
             const active = document.querySelector('.gh-tab.active');
             return active ? active.dataset.tab : 'home';
         }
-        window.addEventListener('resize', function () { positionPill(currentTabKey(), false); });
-        requestAnimationFrame(function () { positionPill(currentTabKey(), false); });
+        window.addEventListener('resize', function () {
+            positionPill(currentTabKey(), false);
+            positionTypePill(false);
+        });
+        requestAnimationFrame(function () {
+            positionPill(currentTabKey(), false);
+            positionTypePill(false);
+        });
+        // 部署页分步面板 display:none ↔ block、窄屏断点切换、字体加载后文字变宽，
+        // 都会让选项尺寸变化；观察容器实时重算，避免滑块停在旧位置。
+        (function watchTypePill() {
+            var bar = document.getElementById('typeSelector');
+            if (!bar) return;
+            if (typeof ResizeObserver !== 'undefined') {
+                new ResizeObserver(function () { positionTypePill(false); }).observe(bar);
+            }
+            if (document.fonts && document.fonts.ready) {
+                document.fonts.ready.then(function () { positionTypePill(false); }).catch(function () {});
+            }
+        })();
 
         function showToast(msg, type = 'success') {
             const t = document.getElementById('toast');
@@ -625,15 +676,16 @@
 
         function deployBaseQuota() {
             const opt = window.__deployCoinOptions;
-            if (!opt) return null;
-            return deploySelectedType() === 'project' ? opt.quotas.project : opt.quotas.single;
+            if (!opt || !opt.quotas) return null;
+            const base = deploySelectedType() === 'project' ? opt.quotas.project : opt.quotas.single;
+            return base && Number.isFinite(Number(base.totalKb)) && Number.isFinite(Number(base.capKb)) ? base : null;
         }
 
         function deployCurrentQuota(baseQuota) {
             const ex = window.__deployExistingQuota;
             const project = deploySelectedType() === 'project';
             const exProject = ex && ex.type === 'project';
-            return ex && exProject === project ? ex.quota : baseQuota;
+            return ex && exProject === project && ex.quota ? ex.quota : baseQuota;
         }
 
         function toggleDeployQuota() {
@@ -651,11 +703,11 @@
             if (!box) return;
             const opt = window.__deployCoinOptions;
             const base = deployBaseQuota();
-            if (!opt || !base) {
+            if (!opt || !opt.pricing || !base) {
                 box.textContent = '额度信息加载中…';
                 return;
             }
-            const current = deployCurrentQuota(base);
+            const current = deployCurrentQuota(base) || base;
             const on = document.getElementById('deployBuyQuota');
             const input = document.getElementById('deployBuyCoins');
             const active = !!(on && on.checked);
@@ -1059,6 +1111,8 @@
             const radio = document.querySelector(`.type-option input[value="${type}"]`);
             radio.checked = true;
             radio.closest('.type-option').classList.add('selected');
+            // 紧跟选中态切换：后面的输入区/额度预览若抛异常，不影响滑块动画
+            positionTypePill(true);
 
             const htmlGroup = document.getElementById('html-input-group');
             const mdGroup = document.getElementById('md-input-group');
@@ -1106,6 +1160,7 @@
             }
             deployStep = next;
             updateDeployNav();
+            requestAnimationFrame(function () { positionTypePill(false); });
 
             if (next === 3) {
                 setTimeout(() => {

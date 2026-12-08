@@ -1501,6 +1501,7 @@
         }
 
         .type-selector {
+            position: relative;
             display: flex;
             gap: 4px;
             padding: 4px;
@@ -1508,7 +1509,38 @@
             border: 1px solid rgba(2, 255, 142, 0.15);
             border-radius: 999px;
         }
+        /* 选中态滑块：与底部 tab 的 .gh-tab-pill 同款，位置/尺寸由 JS 量测后平移，
+           横排三列、竖排三行（≤600px）都按实际 rect 贴合，resize 时无动画重算。 */
+        .type-pill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 0;
+            height: 0;
+            border: 1px solid rgba(2, 255, 142, 0.34);
+            border-radius: 999px;
+            background: rgba(2, 255, 142, 0.16);
+            box-shadow: 0 0 18px rgba(2, 255, 142, 0.10);
+            pointer-events: none;
+            z-index: 0;
+            opacity: 0;
+            transition: transform 0.34s var(--ease-out),
+                        width 0.34s var(--ease-out),
+                        height 0.34s var(--ease-out),
+                        opacity 0.18s ease;
+        }
+        .type-pill.ready { opacity: 1; }
+        html[data-theme="light"] .type-pill {
+            background: rgba(0, 122, 66, 0.10);
+            border-color: rgba(0, 122, 66, 0.28);
+            box-shadow: 0 0 18px rgba(0, 122, 66, 0.08);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .type-pill { transition: opacity 0.18s ease; }
+        }
         .type-option {
+            position: relative;
+            z-index: 1;
             flex: 1;
             display: flex;
             flex-direction: column;
@@ -1525,9 +1557,26 @@
         .type-option:hover {
             background: rgba(2, 255, 142, 0.06);
         }
-        .type-option.selected {
-            background: rgba(2, 255, 142, 0.14);
-            box-shadow: inset 0 0 0 1px rgba(2, 255, 142, 0.4);
+        /* 滑块未就绪时保留静态选中态，避免 JS 异常导致「全不选」；
+           就绪后由 .type-pill 接管，避免两层绿叠在一起。 */
+        .type-selector:not(.pill-ready) .type-option.selected,
+        .type-selector:not(.pill-ready) .type-option.selected:hover {
+            background: rgba(2, 255, 142, 0.16);
+        }
+        html[data-theme="light"] .type-selector:not(.pill-ready) .type-option.selected,
+        html[data-theme="light"] .type-selector:not(.pill-ready) .type-option.selected:hover {
+            background: rgba(0, 122, 66, 0.10);
+        }
+        .type-selector.pill-ready .type-option.selected,
+        .type-selector.pill-ready .type-option.selected:hover {
+            background: transparent;
+        }
+        /* 竖排三行时容器不再是宽扁条，999px 圆角会被浏览器钳成大椭圆罩住三项；
+           统一改成圆角矩形，滑块随选项一起换圆角。放在基本规则之后以确保覆盖。 */
+        @media (max-width: 600px) {
+            .type-selector { border-radius: 20px; }
+            .type-option { border-radius: 14px; }
+            .type-pill { border-radius: 14px; }
         }
         .type-option i {
             font-size: 1.15rem;
@@ -1821,8 +1870,9 @@
             transition: box-shadow 0.3s ease, border-color 0.3s ease;
         }
         .gh-showcase[hidden] { display: none; }
+        /* 平滑圆角用 clip-path 裁形，外发光会被裁掉，改用内发光表达 hover */
         .gh-showcase:hover {
-            box-shadow: 0 0 0 1px rgba(2, 255, 142, 0.35), 0 0 22px rgba(2, 255, 142, 0.12);
+            box-shadow: inset 0 0 0 1px rgba(2, 255, 142, 0.35), inset 0 0 22px rgba(2, 255, 142, 0.12);
             border-color: rgba(2, 255, 142, 0.3);
         }
 
@@ -1972,7 +2022,7 @@
             box-shadow: 0 6px 24px rgba(16, 35, 26, 0.06);
         }
         html[data-theme="light"][data-page="dashboard"] .gh-showcase:hover {
-            box-shadow: 0 8px 28px rgba(16, 35, 26, 0.12);
+            box-shadow: inset 0 0 0 1px rgba(0, 122, 66, 0.16), inset 0 8px 28px rgba(16, 35, 26, 0.08);
             border-color: rgba(0, 122, 66, 0.28);
         }
         html[data-theme="light"][data-page="dashboard"] .gh-showcase-slide {
@@ -2238,6 +2288,17 @@
         }
 
         /* ===== 鹅币 ===== */
+        /* 鹅币统一图标：coin.svg 自带黄色，不用再给字体图标着色 */
+        .gh-coin-ico {
+            display: inline-block;
+            width: 1.05em; height: 1.05em;
+            vertical-align: -0.2em;
+            object-fit: contain;
+            flex-shrink: 0;
+        }
+        html[data-theme="light"] .gh-coin-ico {
+            filter: drop-shadow(0 0 1px rgba(120,80,0,.45));
+        }
         .gh-coin-row {
             display: flex;
             align-items: center;
@@ -2247,7 +2308,7 @@
             border-top: 1px solid var(--border, rgba(2,255,142,0.12));
         }
         .gh-coin-balance { font-size: 0.88rem; color: var(--gh-fg, #eafff5); }
-        .gh-coin-balance i { color: #f5c542; margin-right: 0.35rem; }
+        .gh-coin-balance .gh-coin-ico { margin-right: 0.35rem; }
         .gh-checkin-btn { border: 1px solid var(--border-focus, rgba(2,255,142,0.55)); background: transparent; color: var(--accent, #02ff8e); white-space: nowrap; }
         .gh-checkin-btn:disabled { opacity: 0.45; cursor: default; }
 
@@ -2314,7 +2375,6 @@
         .gh-ledger-delta { font-size: 1rem; font-weight: 700; color: #02ff8e; white-space: nowrap; }
         .gh-ledger-delta.minus { color: #ff8a8a; }
 
-        html[data-theme="light"] .gh-coin-balance i { color: #b8860b; }
         html[data-theme="light"] .gh-sku-card { background: rgba(0,122,66,0.05); }
         html[data-theme="light"] .gh-shop-preview { background: rgba(0,0,0,0.04); }
         @media (max-width: 640px) {

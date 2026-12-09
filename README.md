@@ -21,7 +21,7 @@
 
 <p align="center">
   <b>免费静态网站托管平台 &middot; 无需服务器 &middot; 无需命令行 &middot; 一键部署到全球 CDN</b><br>
-  <sub>由 <a href="https://github.com/Minecraftgoose">Minecraft_goose</a> 开发 &middot; GooseCode 旗下产品</sub>
+  <sub>由 <a href="https://github.com/Minecraftgoose">Minecraft_goose</a> 开发 &middot; GooseHost 旗下产品</sub>
 </p>
 
 ---
@@ -60,139 +60,7 @@ SUPABASE负责用户认证和储存（有1GB空间）（其实cloudflareR2更好
 
 ### 项目结构
 
-```
-GooseHost
-├─ front
-│  ├─ app.js
-│  ├─ BingSiteAuth.xml
-│  ├─ index.html
-│  ├─ logo.svg
-│  ├─ manifest.json
-│  ├─ robots.txt
-│  ├─ sitemap.xml
-│  ├─ style.css
-│  ├─ sw.js
-│  ├─ _headers
-│  ├─ _redirects
-│  ├─ status
-│  │  ├─ app.js
-│  │  ├─ index.html
-│  │  └─ style.css
-│  ├─ reset-password
-│  │  ├─ app.js
-│  │  ├─ index.html
-│  │  └─ style.css
-│  ├─ register
-│  │  ├─ app.js
-│  │  ├─ index.html
-│  │  └─ style.css
-│  ├─ playground
-│  │  ├─ app.js
-│  │  ├─ index.html
-│  │  └─ style.css
-│  ├─ login
-│  │  ├─ app.js
-│  │  ├─ index.html
-│  │  └─ style.css
-│  ├─ icons
-│  │  ├─ favicon.ico
-│  │  ├─ icon-1024x1024.png
-│  │  ├─ icon-128x128.png
-│  │  ├─ icon-16x16.png
-│  │  ├─ icon-180x180.png
-│  │  ├─ icon-192x192.png
-│  │  ├─ icon-256x256.png
-│  │  ├─ icon-32x32.png
-│  │  ├─ icon-48x48.png
-│  │  ├─ icon-512x512.png
-│  │  ├─ icon-64x64.png
-│  │  └─ social-avatar-500x500.png
-│  ├─ fonts
-│  │  └─ DingTalk JinBuTi.ttf
-│  ├─ docs
-│  │  ├─ guide.md
-│  │  ├─ index.html
-│  │  └─ terms.md
-│  ├─ dashboard
-│  │  ├─ app.js
-│  │  ├─ copilot.css
-│  │  ├─ copilot.js
-│  │  ├─ index.html
-│  │  └─ style.css
-│  ├─ changelog
-│  │  ├─ changelog.md
-│  │  └─ index.html
-│  ├─ api-docs
-│  │  ├─ api.md
-│  │  └─ index.html
-│  └─ admin
-│     ├─ app.js
-│     ├─ index.html
-│     └─ style.css
-└─ api
-   ├─ debug.js
-   ├─ index.js
-   ├─ macos.js
-   ├─ package-lock.json
-   ├─ package.json
-   ├─ wrangler.toml
-   ├─ utils
-   │  ├─ cors.js
-   │  ├─ email-map.js
-   │  ├─ index.js
-   │  ├─ jwt.js
-   │  ├─ rate-limit.js
-   │  ├─ response.js
-   │  ├─ site-url.js
-   │  └─ supabase.js
-   ├─ sites
-   │  ├─ create.js
-   │  ├─ delete.js
-   │  ├─ file.js
-   │  ├─ files.js
-   │  ├─ index.js
-   │  ├─ my-sites.js
-   │  ├─ project-file.js
-   │  ├─ project.js
-   │  ├─ serve.js
-   │  └─ update.js
-   ├─ play
-   │  ├─ ai.js
-   │  ├─ comments.js
-   │  ├─ feed.js
-   │  ├─ index.js
-   │  ├─ posts.js
-   │  ├─ profile.js
-   │  └─ util.js
-   ├─ jobs
-   │  ├─ cleanup.js
-   │  └─ index.js
-   ├─ auth
-   │  ├─ blocked-emails.js
-   │  ├─ delete-account.js
-   │  ├─ forgot-password.js
-   │  ├─ index.js
-   │  ├─ login.js
-   │  ├─ me.js
-   │  ├─ refresh.js
-   │  ├─ register.js
-   │  ├─ reset-password.js
-   │  └─ signup.js
-   ├─ ai
-   │  └─ chat.js
-   └─ admin
-      ├─ announcement.js
-      ├─ delete-user.js
-      ├─ index.js
-      ├─ play.js
-      ├─ public-stats.js
-      ├─ site-detail.js
-      ├─ sites.js
-      ├─ stats.js
-      ├─ sync-emails.js
-      ├─ system-status.js
-      └─ users.js
-```
+懒了
 
 ### 快速开始
 
@@ -207,7 +75,6 @@ GooseHost
 - [API文档](https://host.goose.cc.cd/api-docs/)
 - [更新日志](https://host.goose.cc.cd/changelog/)
 - [用户协议](https://host.goose.cc.cd/docs/?doc=terms)
-  > 是的有用户协议
 - [CLI文档](https://page.goose.cc.cd/md/cli/)
 
 ### 许可

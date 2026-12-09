@@ -79,4 +79,4 @@ SUPABASE负责用户认证和储存（有1GB空间）（其实cloudflareR2更好
 
 ### 许可
 
-MIT License
+Apache 2.0 License
